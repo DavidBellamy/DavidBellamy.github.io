@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brain anatomy explorer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a specimen bench — calm, clinical, exact; the anatomy is the only colour.
+   IDEA: a neuroanatomy dissection tray with a microtome beside it: the 3D specimen and the cut section side by side.
+   PICTURE: the live model itself fills the first screen; the slice panel is its section plate.
+   COLOUR and TYPE: near-black specimen stage, bone-white paper chrome, one accent (dissection-pin red). Source Serif 4 title, Source Sans 3 UI.
+   LAYOUT: search on top, stage (3D | section) full width, controls in calm rows beneath; stacks on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ec,#101214);--paper:light-dark(#fffdf9,#181b1f);--ink:light-dark(#1d1b19,#ece8e1);--mut:light-dark(#6b655d,#9a958c);--line:light-dark(#ddd6cb,#2c3036);--acc:#c8323c;--stage:#15171a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;gap:16px;align-items:center;padding:12px max(2vw,12px);flex-wrap:wrap}
+h1{font:600 22px/1.1 "Source Serif 4",Georgia,serif;margin:0;letter-spacing:-.01em;white-space:nowrap}
+.srch{position:relative;flex:1 1 320px;max-width:560px}
+#q{width:100%;font:inherit;font-size:16px;padding:10px 14px 10px 38px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);min-height:44px}
+#q:focus{outline:2px solid var(--acc);outline-offset:1px}
+.srch svg{position:absolute;left:12px;top:13px;width:18px;height:18px;stroke:var(--mut);fill:none;stroke-width:2}
+#sug{position:absolute;z-index:20;left:0;right:0;top:calc(100% + 4px);list-style:none;margin:0;padding:4px;background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #0003}
+#sug li{display:grid;grid-template-columns:12px 1fr;column-gap:10px;padding:8px 10px;border-radius:7px;cursor:pointer;align-items:center}
+#sug li.on,#sug li:hover{background:light-dark(#efe9df,#24282e)}
+#sug .lbl{font-weight:600}#sug .sub{grid-column:2;font-size:13px;color:var(--mut)}
+#sug .none{display:block;color:var(--mut);cursor:default}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none;box-shadow:0 0 0 1px #0002 inset}
+.app{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:100vh;height:100dvh}
+.side{overflow-y:auto;overscroll-behavior:contain}
+.view{padding:12px 12px 12px 0;min-height:0}
+#stage{position:relative;display:grid;grid-template-columns:minmax(0,1fr);height:100%;min-height:360px;background:var(--stage);border-radius:14px;overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block}
+.vp{position:relative;touch-action:none;cursor:grab}
+.vp:active{cursor:grabbing}
+#v2d{border-left:1px solid #2a2e33}
+.tag{position:absolute;left:12px;top:10px;font-size:12px;letter-spacing:.02em;color:#b9b3aa;pointer-events:none}
+#v2d .tag{left:10px}
+#info{position:absolute;z-index:5;left:12px;bottom:12px;max-width:min(340px,calc(100% - 24px));background:#fffdf9f2;color:#1d1b19;border-radius:10px;padding:10px 34px 10px 12px;font-size:14px;box-shadow:0 8px 24px #0005}
+#info h3{margin:0 0 2px;font:600 16px/1.25 "Source Sans 3",sans-serif}
+#info p{margin:2px 0}#info .aka{color:#6b655d;font-size:13px}
+#info .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.chip{font:inherit;font-size:12px;padding:3px 8px;border-radius:99px;border:1px solid #d9d0c2;background:#f6f1e8;color:#3a352f;cursor:pointer;min-height:26px}
+#info .x{position:absolute;right:4px;top:2px;border:0;background:none;font-size:22px;line-height:1;width:32px;height:32px;cursor:pointer;color:#6b655d}
+#markers{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+.mk{position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 2px #c8323c,0 0 14px 2px #000b,inset 0 0 0 1px #0006}
+.mk.off{border-style:dashed;box-shadow:0 0 0 1px #c8323c99;opacity:.6}
+.mkl{position:absolute;transform:translateY(-100%);background:#c8323c;color:#fff;font-size:12px;font-weight:600;padding:2px 7px;border-radius:5px;white-space:nowrap;box-shadow:0 2px 8px #0007}
+.mkl.flip{transform:translate(-100%,-100%)}
+#hover{position:absolute;z-index:6;pointer-events:none;background:#000c;color:#fff;font-size:13px;padding:3px 7px;border-radius:5px;white-space:nowrap}
+#hint2{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#8d877e;font-size:14px;pointer-events:none;padding:20px}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:#cfc9bf;z-index:9;background:var(--stage);font-size:15px}
+.controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 22px;padding:14px max(2vw,12px) 28px}
+.ctl{display:flex;flex-direction:column;gap:6px}
+.ctl>label,.lab{font-size:13px;color:var(--mut);font-weight:600}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.btn{font:inherit;font-size:14px;padding:8px 12px;min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.val{font-variant-numeric:tabular-nums;font-size:13px;color:var(--mut)}
+select{font:inherit;font-size:16px;padding:8px 10px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink)}
+.layers{display:grid;grid-template-columns:auto auto auto;gap:6px 14px;align-items:center;font-size:14px}
+.layers .h{font-size:12px;color:var(--mut)}
+.layers input{width:20px;height:20px;accent-color:var(--acc)}
+#legend{margin:8px max(2vw,12px) 0;border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:0 12px}
+#legend summary{cursor:pointer;padding:10px 0;font-size:14px;font-weight:600;min-height:44px;display:flex;align-items:center;gap:8px;list-style:none}
+#legend summary::-webkit-details-marker{display:none}
+#legend summary::before{content:'▸';color:var(--mut);transition:transform .15s}
+#legend[open] summary::before{transform:rotate(90deg)}
+#leglist{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips .chip{font-size:13px;padding:6px 11px;min-height:34px;background:var(--paper);color:var(--ink);border-color:var(--line)}
+.chips .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.gsec{font-size:12px;font-weight:700;color:var(--mut);margin:12px 0 2px;text-transform:none}
+.gtree,.gtree ul{list-style:none;margin:0;padding:0}
+.gtree ul{margin-left:15px;padding-left:12px;border-left:1px solid var(--line)}
+.gr{display:flex;align-items:center;gap:2px}
+.tw{flex:none;width:32px;height:36px;border:0;background:none;color:var(--mut);font-size:13px;cursor:pointer;transition:transform .15s;border-radius:6px}
+.tw[aria-expanded=true]{transform:rotate(90deg)}
+.tw.sp{display:inline-block;cursor:default}
+.gb{flex:1;display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-height:38px;padding:4px 10px 4px 6px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.gb:hover{background:light-dark(#ece6dc,#22262b)}
+.gb .box{flex:none;width:18px;height:18px;border:1.5px solid var(--mut);border-radius:4px;display:grid;place-items:center;font-size:12px;line-height:1;color:#fff}
+.gb[aria-pressed=true] .box{background:var(--acc);border-color:var(--acc)}
+.gb.inc .box{background:light-dark(#efc9cc,#5a2a2e);border-color:light-dark(#e3a3a8,#7a3a40);color:var(--acc)}
+.gb[aria-pressed=true] .nm{font-weight:600}
+.gb .ct{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.gb .gn{flex-basis:100%;margin-left:28px;margin-top:-4px;font-size:12px;color:var(--mut)}
+#grplist{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 28px;align-items:start}
+#grplist .gbox{min-width:0}
+.full{grid-column:1/-1}
+.grphead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.btn.small{min-height:32px;padding:4px 12px;font-size:13px}
+.cur{margin:0;font-size:13px;color:var(--mut)}
+#grpsum{color:var(--ink);font-weight:600}
+.leg{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer;min-height:32px}
+.note{grid-column:1/-1;font-size:13px;color:var(--mut);margin:0}
+.wide{grid-column:span 2}
+@media(max-width:900px){
+ .app{display:flex;flex-direction:column;height:auto}
+ .view{order:-1;padding:8px 12px 0;position:sticky;top:0;z-index:10;background:var(--bg)}
+ .side{overflow:visible}
+ #stage{height:min(52svh,560px);min-height:320px}
+ .controls{grid-template-columns:minmax(0,1fr)}
+ .wide{grid-column:auto}
+ #info{top:30px;bottom:auto;font-size:13px;max-height:45%;overflow:auto;padding:8px 32px 8px 10px}
+ #info .tags{display:none}
+ #info h3{font-size:15px}
+ h1{font-size:19px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+<header>
+  <h1>Brain anatomy explorer</h1>
+  <div class="srch" role="combobox" aria-expanded="false">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" type="search" placeholder="Search a structure — e.g. SNc, putamen, CN V, Papez" autocomplete="off" spellcheck="false" aria-label="Search brain structures">
+    <ul id="sug" role="listbox" hidden></ul>
+  </div>
+</header>
+<details id="legend" hidden><summary id="legsum">Highlighted</summary><div id="leglist"></div></details>
+<section class="controls">
+  <div class="ctl full">
+    <div class="grphead"><span class="lab">Highlight groups <span class="val">· tap any combination; ▸ shows subgroups</span></span><button class="btn small" id="grpclear" hidden>Clear</button></div>
+    <p class="cur">Showing: <span id="grpsum">none</span></p>
+    <div id="grplist"></div>
+  </div>
+  <div class="ctl">
+    <label for="explode">Explode <span class="val" id="explodev">0</span></label>
+    <input type="range" id="explode" min="0" max="100" value="0">
+    <span class="lab" style="margin-top:8px">Colour</span>
+    <div class="seg"><button data-mode="1">Structures</button><button data-mode="0">Tissue</button><button class="btn" id="reset">Reset view</button></div>
+  </div>
+  <div class="ctl">
+    <span class="lab">Layers</span>
+    <div class="layers">
+      <span class="h"></span><span class="h">Show</span><span class="h">Highlight</span>
+      <span>Meninges &amp; dural sinuses</span><input type="checkbox" id="men-show" aria-label="Show meninges"><input type="checkbox" id="men-hi" aria-label="Highlight meninges">
+      <span>Arteries &amp; veins</span><input type="checkbox" id="ves-show" aria-label="Show vessels"><input type="checkbox" id="ves-hi" aria-label="Highlight vessels">
+      <span>Cranial nerves</span><input type="checkbox" id="ner-show" aria-label="Show nerves"><input type="checkbox" id="ner-hi" aria-label="Highlight nerves">
+    </div>
+  </div>
+  <p class="note">Anatomy from the MNI ICBM152 2009 template with Harvard-Oxford, CIT168, THOMAS, Juelich, JHU and SUIT atlases. Meninges, vessels, nerves, small brainstem and hypothalamic nuclei are hand-modelled from landmarks and approximate. Tap any structure for its name.</p>
+</section>
+</aside>
+<main class="view">
+<div id="stage">
+  <canvas id="gl"></canvas>
+  <div class="vp" id="v3d"><span class="tag">Drag to rotate · pinch or scroll to zoom · tap a structure</span></div>
+  <div id="markers"></div>
+  <div id="info" hidden></div>
+  <div id="hover" hidden></div>
+  <div id="loading"><span id="loadmsg">Loading anatomy…</span></div>
+</div>
+</main>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

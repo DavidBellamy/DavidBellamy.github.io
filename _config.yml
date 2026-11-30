@@ -211,7 +211,7 @@ sass:
 # -----------------------------------------------------------------------------
 
 jekyll-minifier:
-  exclude: ['robots.txt', 'epi/index.html']
+  exclude: ['robots.txt', 'epi/index.html', 'brain/index.html', 'brain/app.js', 'brain/brain.json']
   uglifier_args:
     harmony: true
 

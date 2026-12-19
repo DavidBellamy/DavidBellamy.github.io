@@ -1,0 +1,1465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brooklyn Commute, Safety &amp; Rent Map</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 9999px; }
+    .mta-bullet {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 19px;
+      height: 19px;
+      border-radius: 9999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .hub-btn { transition: all 120ms ease; }
+    canvas { display: block; touch-action: none; }
+    kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--background);
+    }
+  </style>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --content: #ffffff;
+      --card: #ffffff;
+      --card-border: #e2e8f0;
+      --border: #cbd5e1;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+    }
+    html.dark {
+      --background: #0b1120;
+      --content: #0f172a;
+      --card: #111827;
+      --card-border: #1e293b;
+      --border: #334155;
+      --foreground: #f8fafc;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+    }
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+  </style>
+  <script>
+    (function() {
+      const saved = localStorage.getItem('map-theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const dark = saved ? saved === 'dark' : prefersDark;
+      document.documentElement.classList.toggle('dark', dark);
+      document.documentElement.classList.toggle('light', !dark);
+    })();
+  </script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 min-h-screen">
+  <div class="max-w-[1440px] mx-auto p-4 lg:p-5 space-y-3.5">
+    <!-- Site Navigation -->
+    <nav class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--card-border)] text-xs">
+      <div class="flex flex-wrap items-center gap-3">
+        <a href="/" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium">← davidbellamy.github.io</a>
+        <span class="text-[var(--border)]">|</span>
+        <div class="flex items-center gap-3">
+          <a href="./brooklyn.html" class="font-semibold text-[var(--foreground)] underline decoration-[var(--primary)] underline-offset-4">Brooklyn</a>
+          <a href="./manhattan.html" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Manhattan</a>
+          <a href="./boston.html" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Greater Boston</a>
+        </div>
+      </div>
+      <button id="themeToggleBtn" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer text-[11px] font-medium">☾ Dark</button>
+    </nav>
+
+
+    <!-- Top Header + 3-Way Layer Toggle -->
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-xl font-semibold tracking-tight text-[var(--foreground)]">Brooklyn Commute, Safety &amp; Rent Map</h1>
+          <span id="headerSubtitleBadge" class="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]">Weekday AM Rush · Subway + Walk</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">
+          Scroll to zoom, drag to pan, and press <kbd>Space</kbd> (or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>) to flicker between Commute, NYPD Safety, and Rent at the exact same zoom.
+        </p>
+      </div>
+
+      <!-- 3-Way Segmented Toggle + Flicker -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex rounded-xl p-1 bg-[var(--card)] border border-[var(--border)] shadow-sm">
+          <button id="modeCommuteBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all">1 · Commute</button>
+          <button id="modeSafetyBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all">2 · Safety</button>
+          <button id="modeRentBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all">3 · Rent</button>
+        </div>
+        <button id="flickerBtn" title="Cycle layers (Spacebar)" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer flex items-center gap-1.5">
+          <span>Flicker</span>
+          <kbd>Space</kbd>
+        </button>
+      </div>
+    </div>
+
+    <!-- Contextual Controls Bar -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5">
+
+      <!-- Commute Controls -->
+      <div id="commuteControls" class="space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Manhattan Hubs</span>
+            <span id="hubCountBadge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">3 selected · Avg</span>
+            <div class="flex flex-wrap items-center gap-1 ml-1">
+              <button data-preset="tech" class="preset-btn text-[11px] px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--background)]/70 hover:border-[var(--primary)] text-[var(--foreground)] cursor-pointer">Tech / AI</button>
+              <button data-preset="sustainability" class="preset-btn text-[11px] px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--background)]/70 hover:border-[var(--primary)] text-[var(--foreground)] cursor-pointer">Sustainability</button>
+              <button data-preset="both" class="preset-btn text-[11px] px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--background)]/70 hover:border-[var(--primary)] text-[var(--foreground)] cursor-pointer">Tech + Sustainability</button>
+              <button data-preset="all" class="preset-btn text-[11px] px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--background)]/70 hover:border-[var(--primary)] text-[var(--foreground)] cursor-pointer">All 7</button>
+            </div>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+            <span>Highlight under</span>
+            <input id="maxFilter" type="range" min="20" max="70" step="5" value="70" class="w-24 accent-[var(--primary)]" />
+            <span id="maxFilterLabel" class="font-mono font-semibold text-[var(--foreground)] w-11 text-right">All</span>
+          </label>
+        </div>
+        <div id="hubButtons" class="flex flex-wrap gap-1.5"></div>
+        <div id="hubMeta" class="text-xs text-[var(--muted-foreground)] pt-1.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2"></div>
+      </div>
+
+      <!-- Safety Controls -->
+      <div id="safetyControls" class="hidden space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">NYPD Precinct Crime Metric</span>
+            <div class="inline-flex rounded-lg p-0.5 bg-[var(--background)] border border-[var(--border)] text-xs">
+              <button id="metricViolentBtn" class="px-2.5 py-1 rounded-md font-medium cursor-pointer">Violent Major Felonies (4)</button>
+              <button id="metricAll7Btn" class="px-2.5 py-1 rounded-md font-medium cursor-pointer">All 7 Major Felonies</button>
+            </div>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+            <span>Highlight safest under</span>
+            <input id="safetyFilter" type="range" min="2" max="18" step="1" value="18" class="w-24 accent-[var(--primary)]" />
+            <span id="safetyFilterLabel" class="font-mono font-semibold text-[var(--foreground)] w-14 text-right">All</span>
+          </label>
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)] pt-1.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+          <span id="safetyDesc">Annual rate per 1,000 residents (Murder, Rape, Robbery, Felony Assault) — best proxy for family street safety.</span>
+          <span class="text-[11px] font-mono">Source: NYPD CompStat 7 Major Felonies + 2020 U.S. Census</span>
+        </div>
+      </div>
+
+      <!-- Rent Controls -->
+      <div id="rentControls" class="hidden space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Apartment Size</span>
+            <div class="inline-flex rounded-lg p-0.5 bg-[var(--background)] border border-[var(--border)] text-xs">
+              <button id="rent1brBtn" class="px-2.5 py-1 rounded-md font-medium cursor-pointer">1-Bedroom</button>
+              <button id="rent2brBtn" class="px-2.5 py-1 rounded-md font-medium cursor-pointer">2-Bedroom</button>
+            </div>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+            <span>Highlight under</span>
+            <input id="rentFilter" type="range" min="2800" max="7000" step="200" value="7000" class="w-28 accent-[var(--primary)]" />
+            <span id="rentFilterLabel" class="font-mono font-semibold text-[var(--foreground)] w-16 text-right">All</span>
+          </label>
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)] pt-1.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+          <span>Median asking rent by Brooklyn neighborhood. Tip: leave <strong class="text-[var(--foreground)]">Rent Badges</strong> checked below to overlay prices directly onto the Commute &amp; Safety maps.</span>
+          <span class="text-[11px] font-mono">Source: StreetEasy Median Asking Rents</span>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Main Grid: Map + Side Panel -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+      <!-- Left: Map Card -->
+      <div class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden flex flex-col">
+        <!-- Map Sub-toolbar -->
+        <div class="px-3 py-2 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-3 text-[var(--muted-foreground)]">
+            <label class="flex items-center gap-1.5 cursor-pointer select-none font-medium text-[var(--foreground)]">
+              <input id="toggleRentOverlay" type="checkbox" checked class="accent-[var(--primary)]" />
+              <span id="rentOverlayLabel">Rent Badges (2BR)</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="toggleSubway" type="checkbox" checked class="accent-[var(--primary)]" />
+              Subway Lines
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="toggleContours" type="checkbox" checked class="accent-[var(--primary)]" />
+              <span id="contourLabel">10-Min Contours</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="toggleLabels" type="checkbox" checked class="accent-[var(--primary)]" />
+              Neighborhoods
+            </label>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span id="zoomReadout" class="font-mono text-[11px] text-[var(--muted-foreground)] mr-1">1.0×</span>
+            <button id="zoomOutBtn" class="w-6 h-6 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer font-bold leading-none">−</button>
+            <button id="zoomInBtn" class="w-6 h-6 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer font-bold leading-none">+</button>
+            <button id="zoomResetBtn" class="px-2 h-6 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer text-[11px]">Reset</button>
+          </div>
+        </div>
+
+        <div class="relative w-full" style="aspect-ratio: 4 / 3.55; min-height: 470px;">
+          <canvas id="mapCanvas" class="w-full h-full cursor-grab"></canvas>
+
+          <!-- Floating Mode Pill -->
+          <div class="absolute top-3 left-3 bg-[var(--card)]/92 backdrop-blur border border-[var(--border)] rounded-lg px-2.5 py-1 shadow-sm text-xs font-semibold text-[var(--foreground)] pointer-events-none flex items-center gap-2">
+            <span id="mapModeDot" class="w-2 h-2 rounded-full bg-blue-500"></span>
+            <span id="mapModeText">Commute Time</span>
+          </div>
+
+          <!-- Floating Legend -->
+          <div class="absolute bottom-3 left-3 bg-[var(--card)]/95 backdrop-blur border border-[var(--border)] rounded-lg px-3 py-2 shadow-sm text-xs pointer-events-none">
+            <div class="font-medium text-[var(--foreground)] mb-1.5 flex items-center justify-between gap-4">
+              <span id="legendTitle">Door-to-Door Commute</span>
+              <span id="legendUnit" class="text-[var(--muted-foreground)] font-normal">Minutes</span>
+            </div>
+            <div id="legendBar" class="w-52 h-2.5 rounded-full"></div>
+            <div id="legendTicks" class="flex justify-between text-[11px] font-mono text-[var(--muted-foreground)] mt-1"></div>
+          </div>
+
+          <!-- Floating Hover Tooltip -->
+          <div id="hoverTooltip" class="hidden absolute pointer-events-none z-20 bg-[var(--card)]/95 backdrop-blur border border-[var(--border)] rounded-lg px-3 py-2 shadow-lg text-xs max-w-[260px]">
+            <div class="flex items-center justify-between gap-3">
+              <span id="ttTitle" class="font-semibold text-[var(--foreground)] truncate"></span>
+              <span id="ttMetric" class="font-mono font-bold text-sm shrink-0"></span>
+            </div>
+            <div id="ttSub" class="text-[var(--muted-foreground)] mt-0.5 leading-snug"></div>
+            <div id="ttExtra" class="flex items-center gap-1 mt-1.5"></div>
+          </div>
+
+          <!-- Reset Pin Button -->
+          <button id="clearPinBtn" class="hidden absolute top-3 right-3 text-xs px-2.5 py-1 rounded-md bg-[var(--card)]/95 border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer shadow-sm">
+            Reset Pin
+          </button>
+        </div>
+      </div>
+
+      <!-- Right: Inspector & Rankings -->
+      <div class="lg:col-span-4 space-y-4">
+
+        <!-- Spot Inspector -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div id="inspBadge" class="text-[11px] uppercase tracking-wider font-medium text-[var(--muted-foreground)]">Pinned Location</div>
+              <h2 id="inspTitle" class="text-base font-semibold text-[var(--foreground)] leading-tight mt-0.5 truncate">Park Slope</h2>
+            </div>
+            <div class="text-right shrink-0">
+              <div id="inspPrimaryVal" class="text-2xl font-bold font-mono tabular-nums leading-none">--</div>
+              <div id="inspPrimarySub" class="text-[11px] text-[var(--muted-foreground)] mt-0.5">avg selected</div>
+            </div>
+          </div>
+
+          <!-- 3-Way Summary Strip: Commute | Safety | Rent -->
+          <div id="inspSummaryStrip" class="grid grid-cols-3 gap-1.5 text-xs"></div>
+
+          <!-- Detailed Breakdown -->
+          <div id="inspBreakdown" class="text-xs text-[var(--muted-foreground)] bg-[var(--background)]/60 border border-[var(--card-border)] rounded-lg p-2.5 space-y-1.5"></div>
+
+          <!-- Multi-hub comparison bars -->
+          <div class="space-y-1.5 pt-0.5">
+            <div class="text-xs font-medium text-[var(--muted-foreground)] flex items-center justify-between">
+              <span>Commute from here to all 7 hubs</span>
+              <span class="font-mono text-[11px]">selected highlighted</span>
+            </div>
+            <div id="inspBars" class="space-y-1.5"></div>
+          </div>
+        </div>
+
+        <!-- Neighborhood Ranking Table -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 id="rankTitle" class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Neighborhoods Ranked</h3>
+            <span id="rankSub" class="text-xs text-[var(--muted-foreground)]">Fastest avg first</span>
+          </div>
+          <div id="hoodList" class="custom-scroll max-h-[290px] overflow-y-auto divide-y divide-[var(--card-border)] pr-1"></div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+<script>
+// ============================================================
+// 1. DATA: HUBS, STATIONS, NEIGHBORHOODS (+ RENT), NYPD PRECINCTS
+// ============================================================
+
+const MTA_COLORS = {
+  'A': { bg: '#2850AD', fg: '#fff' }, 'C': { bg: '#2850AD', fg: '#fff' }, 'E': { bg: '#2850AD', fg: '#fff' },
+  'B': { bg: '#FF6319', fg: '#fff' }, 'D': { bg: '#FF6319', fg: '#fff' }, 'F': { bg: '#FF6319', fg: '#fff' }, 'M': { bg: '#FF6319', fg: '#fff' },
+  'N': { bg: '#FCCC0A', fg: '#111' }, 'Q': { bg: '#FCCC0A', fg: '#111' }, 'R': { bg: '#FCCC0A', fg: '#111' }, 'W': { bg: '#FCCC0A', fg: '#111' },
+  '2': { bg: '#EE352E', fg: '#fff' }, '3': { bg: '#EE352E', fg: '#fff' }, '1': { bg: '#EE352E', fg: '#fff' },
+  '4': { bg: '#00933C', fg: '#fff' }, '5': { bg: '#00933C', fg: '#fff' }, '6': { bg: '#00933C', fg: '#fff' },
+  'L': { bg: '#A7A9AC', fg: '#111' },
+  'G': { bg: '#6CBE45', fg: '#fff' },
+  'J': { bg: '#996633', fg: '#fff' }, 'Z': { bg: '#996633', fg: '#fff' },
+  '7': { bg: '#B933AD', fg: '#fff' }
+};
+
+const HUBS = [
+  { id: 'fidi', name: 'Financial District', short: 'FiDi (Fulton)', lat: 40.7102, lon: -74.0076, desc: 'Finance, law, Arup/Brookfield/Goldman, downtown startups', bestLines: ['2','3','4','5','A','C','J','R'] },
+  { id: 'soho', name: 'SoHo / Hudson Sq', short: 'SoHo / Hudson Sq', lat: 40.7235, lon: -74.0030, desc: 'Anthropic, OpenAI, Google St. John\'s, BioLabs, AI startups', bestLines: ['A','C','F','N','Q','R','B'] },
+  { id: 'unionsq', name: 'Union Sq / Flatiron', short: 'Union Sq (14th)', lat: 40.7357, lon: -73.9906, desc: 'Google/DeepMind Chelsea, Cure biotech, ConEd, Silicon Alley', bestLines: ['L','Q','N','4','5','F'] },
+  { id: 'penn', name: 'Penn / Hudson Yards', short: 'Penn / 34th W', lat: 40.7515, lon: -73.9955, desc: 'Meta, Apple, Amazon, Related, WSP, Big 4 Sustainability', bestLines: ['A','C','2','3','B','D','F','N','Q'] },
+  { id: 'gct', name: 'Midtown East / GCT', short: 'Grand Central', lat: 40.7527, lon: -73.9772, desc: 'CRE/LL97 HQ (SL Green, BXP, CBRE, JLL), Bloomberg, JPMorgan', bestLines: ['4','5','7','F','L'] },
+  { id: 'midtown', name: 'Midtown / 50th & 6th', short: 'Midtown (50th)', lat: 40.7590, lon: -73.9810, desc: 'Tishman Speyer, Rockefeller, media, consulting, corporate HQ', bestLines: ['B','D','F','N','Q','2','3','A'] },
+  { id: 'ues', name: 'Upper East Side', short: 'UES (86th/Lex)', lat: 40.7794, lon: -73.9556, desc: 'MSK, Weill Cornell, Rockefeller Univ. (academic biotech/hospitals)', bestLines: ['4','5','Q'] }
+];
+
+const PRESETS = {
+  tech: ['soho', 'unionsq', 'penn'],
+  sustainability: ['gct', 'midtown', 'penn', 'fidi'],
+  both: ['soho', 'unionsq', 'penn', 'gct', 'midtown'],
+  all: ['fidi', 'soho', 'unionsq', 'penn', 'gct', 'midtown', 'ues']
+};
+
+const STATIONS = [
+  { name: 'High St', lat: 40.6993, lon: -73.9905, lines: ['A','C'], t: { fidi: 11, soho: 16, unionsq: 23, penn: 24, gct: 26, midtown: 27, ues: 36 } },
+  { name: 'York St', lat: 40.7014, lon: -73.9867, lines: ['F'], t: { fidi: 16, soho: 17, unionsq: 21, penn: 26, gct: 28, midtown: 27, ues: 38 } },
+  { name: 'Clark St', lat: 40.6975, lon: -73.9930, lines: ['2','3'], t: { fidi: 10, soho: 17, unionsq: 22, penn: 23, gct: 25, midtown: 27, ues: 36 } },
+  { name: 'Borough Hall', lat: 40.6932, lon: -73.9900, lines: ['2','3','4','5','R'], t: { fidi: 11, soho: 18, unionsq: 19, penn: 25, gct: 24, midtown: 28, ues: 34 } },
+  { name: 'Jay St–MetroTech', lat: 40.6923, lon: -73.9873, lines: ['A','C','F','R'], t: { fidi: 12, soho: 17, unionsq: 21, penn: 24, gct: 26, midtown: 27, ues: 36 } },
+  { name: 'DeKalb Ave', lat: 40.6906, lon: -73.9818, lines: ['B','Q','R'], t: { fidi: 17, soho: 17, unionsq: 20, penn: 25, gct: 27, midtown: 27, ues: 35 } },
+  { name: 'Atlantic Ave–Barclays', lat: 40.6844, lon: -73.9776, lines: ['2','3','4','5','B','D','N','Q','R'], t: { fidi: 15, soho: 19, unionsq: 21, penn: 26, gct: 26, midtown: 28, ues: 36 } },
+  { name: 'Bergen St (F/G)', lat: 40.6861, lon: -73.9909, lines: ['F','G'], t: { fidi: 19, soho: 20, unionsq: 24, penn: 28, gct: 31, midtown: 29, ues: 41 } },
+  { name: 'Carroll St', lat: 40.6803, lon: -73.9950, lines: ['F','G'], t: { fidi: 21, soho: 22, unionsq: 26, penn: 30, gct: 33, midtown: 31, ues: 43 } },
+  { name: 'Smith–9th Sts', lat: 40.6736, lon: -73.9959, lines: ['F','G'], t: { fidi: 23, soho: 24, unionsq: 28, penn: 32, gct: 35, midtown: 33, ues: 45 } },
+  { name: 'Lafayette Ave', lat: 40.6861, lon: -73.9739, lines: ['C'], t: { fidi: 17, soho: 21, unionsq: 25, penn: 28, gct: 29, midtown: 31, ues: 39 } },
+  { name: 'Clinton–Washington (C)', lat: 40.6833, lon: -73.9658, lines: ['C'], t: { fidi: 19, soho: 23, unionsq: 28, penn: 30, gct: 33, midtown: 34, ues: 43 } },
+  { name: 'Clinton–Washington (G)', lat: 40.6881, lon: -73.9668, lines: ['G'], t: { fidi: 25, soho: 27, unionsq: 30, penn: 34, gct: 32, midtown: 35, ues: 44 } },
+  { name: 'Classon Ave', lat: 40.6889, lon: -73.9601, lines: ['G'], t: { fidi: 27, soho: 29, unionsq: 31, penn: 35, gct: 31, midtown: 34, ues: 44 } },
+  { name: 'Bedford–Nostrand (G)', lat: 40.6896, lon: -73.9535, lines: ['G'], t: { fidi: 29, soho: 30, unionsq: 31, penn: 36, gct: 30, midtown: 33, ues: 43 } },
+  { name: 'Nostrand Ave (A/C)', lat: 40.6804, lon: -73.9504, lines: ['A','C'], t: { fidi: 20, soho: 25, unionsq: 30, penn: 31, gct: 35, midtown: 35, ues: 45 } },
+  { name: 'Kingston–Throop', lat: 40.6799, lon: -73.9409, lines: ['C'], t: { fidi: 24, soho: 28, unionsq: 33, penn: 35, gct: 38, midtown: 39, ues: 48 } },
+  { name: 'Utica Ave (A/C)', lat: 40.6794, lon: -73.9307, lines: ['A','C'], t: { fidi: 24, soho: 29, unionsq: 34, penn: 35, gct: 39, midtown: 39, ues: 49 } },
+  { name: 'Broadway Junction', lat: 40.6783, lon: -73.9053, lines: ['A','C','J','Z','L'], t: { fidi: 30, soho: 35, unionsq: 32, penn: 41, gct: 42, midtown: 44, ues: 52 } },
+  { name: 'Greenpoint Ave', lat: 40.7314, lon: -73.9544, lines: ['G'], t: { fidi: 34, soho: 31, unionsq: 26, penn: 31, gct: 22, midtown: 24, ues: 34 } },
+  { name: 'Nassau Ave', lat: 40.7246, lon: -73.9513, lines: ['G'], t: { fidi: 33, soho: 30, unionsq: 24, penn: 31, gct: 24, midtown: 26, ues: 35 } },
+  { name: 'Bedford Ave', lat: 40.7173, lon: -73.9569, lines: ['L'], t: { fidi: 26, soho: 21, unionsq: 14, penn: 24, gct: 23, midtown: 26, ues: 32 } },
+  { name: 'Metropolitan / Lorimer', lat: 40.7141, lon: -73.9503, lines: ['L','G'], t: { fidi: 28, soho: 23, unionsq: 16, penn: 26, gct: 25, midtown: 28, ues: 34 } },
+  { name: 'Marcy Ave', lat: 40.7084, lon: -73.9578, lines: ['J','M','Z'], t: { fidi: 20, soho: 19, unionsq: 23, penn: 27, gct: 28, midtown: 27, ues: 37 } },
+  { name: 'Graham Ave', lat: 40.7146, lon: -73.9441, lines: ['L'], t: { fidi: 30, soho: 25, unionsq: 18, penn: 28, gct: 27, midtown: 30, ues: 36 } },
+  { name: 'Montrose Ave', lat: 40.7077, lon: -73.9398, lines: ['L'], t: { fidi: 32, soho: 27, unionsq: 20, penn: 30, gct: 29, midtown: 32, ues: 38 } },
+  { name: 'Morgan Ave', lat: 40.7062, lon: -73.9331, lines: ['L'], t: { fidi: 34, soho: 29, unionsq: 22, penn: 32, gct: 31, midtown: 34, ues: 40 } },
+  { name: 'Jefferson St', lat: 40.7066, lon: -73.9229, lines: ['L'], t: { fidi: 36, soho: 31, unionsq: 24, penn: 34, gct: 33, midtown: 36, ues: 42 } },
+  { name: 'DeKalb Ave (L)', lat: 40.7038, lon: -73.9184, lines: ['L'], t: { fidi: 38, soho: 33, unionsq: 26, penn: 36, gct: 35, midtown: 38, ues: 44 } },
+  { name: 'Myrtle–Wyckoff', lat: 40.6998, lon: -73.9116, lines: ['L','M'], t: { fidi: 39, soho: 34, unionsq: 28, penn: 37, gct: 36, midtown: 39, ues: 45 } },
+  { name: 'Myrtle–Broadway', lat: 40.6972, lon: -73.9357, lines: ['J','M','Z'], t: { fidi: 26, soho: 26, unionsq: 30, penn: 34, gct: 36, midtown: 35, ues: 44 } },
+  { name: 'Kosciuszko / Gates', lat: 40.6896, lon: -73.9223, lines: ['J','Z'], t: { fidi: 29, soho: 30, unionsq: 34, penn: 38, gct: 40, midtown: 40, ues: 48 } },
+  { name: '7th Ave (B/Q)', lat: 40.6771, lon: -73.9724, lines: ['B','Q'], t: { fidi: 21, soho: 21, unionsq: 24, penn: 29, gct: 30, midtown: 31, ues: 38 } },
+  { name: 'Grand Army Plaza', lat: 40.6752, lon: -73.9710, lines: ['2','3'], t: { fidi: 19, soho: 24, unionsq: 26, penn: 30, gct: 30, midtown: 33, ues: 40 } },
+  { name: '7th Ave (F/G)', lat: 40.6663, lon: -73.9803, lines: ['F','G'], t: { fidi: 25, soho: 25, unionsq: 29, penn: 33, gct: 36, midtown: 34, ues: 45 } },
+  { name: 'Union St (R)', lat: 40.6773, lon: -73.9831, lines: ['R'], t: { fidi: 22, soho: 24, unionsq: 26, penn: 31, gct: 32, midtown: 33, ues: 41 } },
+  { name: '4th Ave–9th St', lat: 40.6708, lon: -73.9883, lines: ['F','G','R'], t: { fidi: 24, soho: 25, unionsq: 28, penn: 32, gct: 35, midtown: 34, ues: 44 } },
+  { name: '15th St–Prospect Park', lat: 40.6604, lon: -73.9795, lines: ['F','G'], t: { fidi: 28, soho: 27, unionsq: 31, penn: 35, gct: 39, midtown: 36, ues: 48 } },
+  { name: 'Franklin Ave (2/3/4/5)', lat: 40.6707, lon: -73.9581, lines: ['2','3','4','5'], t: { fidi: 21, soho: 27, unionsq: 27, penn: 32, gct: 32, midtown: 36, ues: 42 } },
+  { name: 'Nostrand Ave (3)', lat: 40.6698, lon: -73.9505, lines: ['3'], t: { fidi: 25, soho: 30, unionsq: 31, penn: 35, gct: 36, midtown: 39, ues: 46 } },
+  { name: 'Utica Ave (3/4)', lat: 40.6689, lon: -73.9329, lines: ['3','4'], t: { fidi: 26, soho: 32, unionsq: 32, penn: 37, gct: 37, midtown: 41, ues: 47 } },
+  { name: 'Prospect Park (B/Q)', lat: 40.6616, lon: -73.9622, lines: ['B','Q'], t: { fidi: 25, soho: 25, unionsq: 28, penn: 33, gct: 34, midtown: 34, ues: 42 } },
+  { name: '36th St (D/N/R)', lat: 40.6551, lon: -74.0035, lines: ['D','N','R'], t: { fidi: 25, soho: 25, unionsq: 28, penn: 32, gct: 36, midtown: 35, ues: 44 } },
+  { name: '59th St (N/R)', lat: 40.6414, lon: -74.0179, lines: ['N','R'], t: { fidi: 30, soho: 30, unionsq: 33, penn: 37, gct: 41, midtown: 40, ues: 49 } },
+  { name: '77th St (R)', lat: 40.6297, lon: -74.0255, lines: ['R'], t: { fidi: 38, soho: 40, unionsq: 43, penn: 47, gct: 51, midtown: 50, ues: 59 } },
+  { name: '86th St (R)', lat: 40.6227, lon: -74.0284, lines: ['R'], t: { fidi: 40, soho: 42, unionsq: 45, penn: 49, gct: 53, midtown: 52, ues: 61 } },
+  { name: 'Bay Ridge–95th St', lat: 40.6166, lon: -74.0309, lines: ['R'], t: { fidi: 43, soho: 45, unionsq: 48, penn: 52, gct: 56, midtown: 55, ues: 64 } },
+  { name: 'Church Ave (F/G)', lat: 40.6440, lon: -73.9797, lines: ['F','G'], t: { fidi: 32, soho: 31, unionsq: 35, penn: 39, gct: 43, midtown: 40, ues: 52 } },
+  { name: 'Church Ave (B/Q)', lat: 40.6505, lon: -73.9629, lines: ['B','Q'], t: { fidi: 29, soho: 29, unionsq: 31, penn: 36, gct: 38, midtown: 37, ues: 45 } },
+  { name: 'Cortelyou Rd', lat: 40.6409, lon: -73.9638, lines: ['Q'], t: { fidi: 34, soho: 33, unionsq: 35, penn: 40, gct: 42, midtown: 42, ues: 49 } },
+  { name: 'Newkirk Plaza', lat: 40.6351, lon: -73.9628, lines: ['B','Q'], t: { fidi: 34, soho: 33, unionsq: 36, penn: 40, gct: 43, midtown: 41, ues: 50 } },
+  { name: 'Flatbush Ave–Brooklyn College', lat: 40.6328, lon: -73.9476, lines: ['2','5'], t: { fidi: 35, soho: 40, unionsq: 39, penn: 44, gct: 44, midtown: 47, ues: 54 } },
+  { name: 'Kings Highway (B/Q)', lat: 40.6087, lon: -73.9577, lines: ['B','Q'], t: { fidi: 41, soho: 40, unionsq: 43, penn: 47, gct: 50, midtown: 48, ues: 57 } },
+  { name: '18th Ave (F)', lat: 40.6298, lon: -73.9770, lines: ['F'], t: { fidi: 37, soho: 36, unionsq: 40, penn: 44, gct: 48, midtown: 45, ues: 57 } },
+  { name: '9th Ave / Fort Hamilton (D)', lat: 40.6463, lon: -73.9943, lines: ['D'], t: { fidi: 31, soho: 31, unionsq: 35, penn: 38, gct: 43, midtown: 41, ues: 51 } },
+  { name: '18th Ave (D)', lat: 40.6079, lon: -74.0017, lines: ['D'], t: { fidi: 41, soho: 41, unionsq: 45, penn: 48, gct: 53, midtown: 51, ues: 61 } },
+  { name: '86th St (N)', lat: 40.5927, lon: -73.9782, lines: ['N'], t: { fidi: 46, soho: 45, unionsq: 48, penn: 52, gct: 56, midtown: 55, ues: 64 } },
+  { name: 'Sheepshead Bay', lat: 40.5869, lon: -73.9542, lines: ['B','Q'], t: { fidi: 47, soho: 46, unionsq: 49, penn: 53, gct: 56, midtown: 54, ues: 63 } },
+  { name: 'Brighton Beach', lat: 40.5776, lon: -73.9614, lines: ['B','Q'], t: { fidi: 50, soho: 49, unionsq: 52, penn: 56, gct: 59, midtown: 57, ues: 66 } },
+  { name: 'Coney Island–Stillwell', lat: 40.5774, lon: -73.9812, lines: ['D','F','N','Q'], t: { fidi: 51, soho: 50, unionsq: 53, penn: 57, gct: 61, midtown: 59, ues: 68 } },
+  { name: 'Canarsie–Rockaway Pkwy', lat: 40.6461, lon: -73.9018, lines: ['L'], t: { fidi: 48, soho: 45, unionsq: 38, penn: 48, gct: 47, midtown: 50, ues: 56 } },
+  { name: 'New Lots Ave (3)', lat: 40.6662, lon: -73.8841, lines: ['3'], t: { fidi: 39, soho: 45, unionsq: 45, penn: 49, gct: 50, midtown: 53, ues: 60 } },
+  { name: 'Euclid Ave (A/C)', lat: 40.6754, lon: -73.8721, lines: ['A','C'], t: { fidi: 34, soho: 39, unionsq: 44, penn: 45, gct: 49, midtown: 49, ues: 59 } }
+];
+
+// Official NYPD 23 Brooklyn Precincts (NYPD CompStat 7 Major Felonies + 2020 U.S. Census pop)
+const PRECINCTS = [
+  { id: 60, areas: 'Coney Island, Brighton Beach, Sea Gate', pop: 107127, all7: 1860, violent4: 720, label: [40.578, -73.982], anchors: [[40.576,-73.998],[40.577,-73.978],[40.578,-73.961]] },
+  { id: 61, areas: 'Sheepshead Bay, Manhattan Beach, Gravesend', pop: 169661, all7: 1790, violent4: 510, label: [40.596, -73.952], anchors: [[40.590,-73.968],[40.596,-73.950],[40.583,-73.942],[40.606,-73.958]] },
+  { id: 62, areas: 'Bensonhurst, Bath Beach, Mapleton', pop: 199420, all7: 1620, violent4: 480, label: [40.606, -73.996], anchors: [[40.606,-74.000],[40.596,-73.990],[40.614,-73.990]] },
+  { id: 63, areas: 'Marine Park, Mill Basin, Bergen Beach, Flatlands', pop: 113617, all7: 1420, violent4: 420, label: [40.612, -73.920], anchors: [[40.604,-73.928],[40.618,-73.922],[40.602,-73.902],[40.628,-73.930]] },
+  { id: 66, areas: 'Borough Park, Kensington, Midwood W', pop: 207717, all7: 1380, violent4: 350, label: [40.633, -73.983], anchors: [[40.634,-73.992],[40.638,-73.977],[40.622,-73.978]] },
+  { id: 67, areas: 'East Flatbush, Remsen Village', pop: 162588, all7: 3420, violent4: 1540, label: [40.648, -73.933], anchors: [[40.648,-73.940],[40.650,-73.925],[40.639,-73.930]] },
+  { id: 68, areas: 'Bay Ridge, Dyker Heights', pop: 136300, all7: 1240, violent4: 340, label: [40.625, -74.024], anchors: [[40.632,-74.028],[40.620,-74.030],[40.618,-74.014]] },
+  { id: 69, areas: 'Canarsie', pop: 90766, all7: 1620, violent4: 650, label: [40.640, -73.898], anchors: [[40.642,-73.902],[40.636,-73.892],[40.647,-73.898]] },
+  { id: 70, areas: 'Flatbush, Ditmas Park, Midwood E', pop: 162600, all7: 2170, violent4: 780, label: [40.635, -73.959], anchors: [[40.644,-73.963],[40.634,-73.961],[40.621,-73.958],[40.634,-73.950]] },
+  { id: 71, areas: 'Crown Heights S, Prospect Lefferts Gardens', pop: 101552, all7: 2090, violent4: 840, label: [40.662, -73.947], anchors: [[40.660,-73.958],[40.663,-73.943],[40.663,-73.932]] },
+  { id: 72, areas: 'Sunset Park, Windsor Terrace, Greenwood', pop: 132594, all7: 1790, violent4: 640, label: [40.652, -74.000], anchors: [[40.648,-74.012],[40.655,-74.000],[40.654,-73.980]] },
+  { id: 73, areas: 'Brownsville, Ocean Hill', pop: 99000, all7: 3320, violent4: 1680, label: [40.667, -73.912], anchors: [[40.663,-73.912],[40.674,-73.912],[40.666,-73.903]] },
+  { id: 75, areas: 'East New York, Cypress Hills, Starrett City', pop: 201000, all7: 5210, violent4: 2350, label: [40.668, -73.878], anchors: [[40.678,-73.882],[40.667,-73.882],[40.658,-73.875],[40.674,-73.868]] },
+  { id: 76, areas: 'Carroll Gardens, Cobble Hill, Red Hook', pop: 47900, all7: 740, violent4: 240, label: [40.679, -74.001], anchors: [[40.686,-73.997],[40.679,-73.998],[40.675,-74.012]] },
+  { id: 77, areas: 'Crown Heights N, Prospect Heights', pop: 101267, all7: 2330, violent4: 1010, label: [40.674, -73.947], anchors: [[40.676,-73.964],[40.674,-73.950],[40.674,-73.934]] },
+  { id: 78, areas: 'Park Slope, Gowanus, Prospect Park', pop: 73100, all7: 1120, violent4: 260, label: [40.671, -73.978], note: 'Very low violent crime; All-7 includes Atlantic/Flatbush retail & bike theft.', anchors: [[40.677,-73.977],[40.670,-73.982],[40.664,-73.974]] },
+  { id: 79, areas: 'Bed-Stuy West', pop: 104200, all7: 2550, violent4: 1130, label: [40.688, -73.949], anchors: [[40.691,-73.954],[40.685,-73.946],[40.693,-73.943]] },
+  { id: 81, areas: 'Bed-Stuy East, Stuyvesant Heights', pop: 67800, all7: 1810, violent4: 850, label: [40.686, -73.927], anchors: [[40.686,-73.932],[40.686,-73.921]] },
+  { id: 83, areas: 'Bushwick', pop: 118500, all7: 2610, violent4: 1040, label: [40.701, -73.921], anchors: [[40.703,-73.926],[40.699,-73.916],[40.692,-73.910]] },
+  { id: 84, areas: 'Brooklyn Heights, DUMBO, Downtown BK, Boerum Hill', pop: 65900, all7: 2150, violent4: 460, label: [40.694, -73.989], note: 'High daytime commuter/retail traffic (Fulton Mall) inflates per-resident All-7 rate; residential Brooklyn Heights/DUMBO is quiet.', anchors: [[40.697,-73.994],[40.702,-73.988],[40.691,-73.986],[40.686,-73.985]] },
+  { id: 88, areas: 'Fort Greene, Clinton Hill', pop: 64600, all7: 1270, violent4: 430, label: [40.689, -73.970], anchors: [[40.692,-73.974],[40.688,-73.966],[40.697,-73.972]] },
+  { id: 90, areas: 'Williamsburg (South & East)', pop: 129900, all7: 2190, violent4: 720, label: [40.709, -73.948], anchors: [[40.708,-73.959],[40.709,-73.946],[40.713,-73.936]] },
+  { id: 94, areas: 'Greenpoint, Williamsburg (North)', pop: 74200, all7: 1410, violent4: 310, label: [40.727, -73.951], note: 'Low violent crime; nightlife & retail corridors add to All-7 property rate.', anchors: [[40.731,-73.953],[40.722,-73.952],[40.719,-73.958],[40.725,-73.942]] }
+];
+
+PRECINCTS.forEach(p => {
+  p.name = `Pct ${p.id}`;
+  p.violentRate = +(p.violent4 / (p.pop / 1000)).toFixed(1);
+  p.all7Rate = +(p.all7 / (p.pop / 1000)).toFixed(1);
+});
+
+// 32 Brooklyn neighborhoods with StreetEasy median 1BR & 2BR asking rents
+const NEIGHBORHOODS = [
+  { name: 'Brooklyn Heights', lat: 40.6960, lon: -73.9936, r1: 4500, r2: 6750 },
+  { name: 'DUMBO',            lat: 40.7032, lon: -73.9885, r1: 4800, r2: 6500 },
+  { name: 'Downtown Brooklyn',lat: 40.6928, lon: -73.9860, r1: 4250, r2: 5700 },
+  { name: 'Cobble Hill',      lat: 40.6865, lon: -73.9960, r1: 4350, r2: 5850 },
+  { name: 'Boerum Hill',      lat: 40.6855, lon: -73.9845, r1: 4300, r2: 5750 },
+  { name: 'Carroll Gardens',  lat: 40.6795, lon: -73.9990, r1: 4200, r2: 5600 },
+  { name: 'Fort Greene',      lat: 40.6892, lon: -73.9745, r1: 4050, r2: 5400 },
+  { name: 'Clinton Hill',     lat: 40.6890, lon: -73.9640, r1: 3750, r2: 4750 },
+  { name: 'Williamsburg (N)', lat: 40.7185, lon: -73.9565, r1: 4750, r2: 5650 },
+  { name: 'Williamsburg (S)', lat: 40.7085, lon: -73.9565, r1: 4100, r2: 5000 },
+  { name: 'Greenpoint',       lat: 40.7305, lon: -73.9515, r1: 4150, r2: 5450 },
+  { name: 'Park Slope',       lat: 40.6710, lon: -73.9785, r1: 4000, r2: 5550 },
+  { name: 'Prospect Heights', lat: 40.6775, lon: -73.9685, r1: 3950, r2: 5050 },
+  { name: 'Gowanus',          lat: 40.6730, lon: -73.9875, r1: 4000, r2: 5100 },
+  { name: 'Red Hook',         lat: 40.6755, lon: -74.0115, r1: 3400, r2: 4300 },
+  { name: 'Bed-Stuy',         lat: 40.6865, lon: -73.9435, r1: 3150, r2: 3850 },
+  { name: 'Crown Heights',    lat: 40.6695, lon: -73.9465, r1: 3600, r2: 4550 },
+  { name: 'Bushwick',         lat: 40.7025, lon: -73.9225, r1: 3200, r2: 3950 },
+  { name: 'Prospect Lefferts',lat: 40.6595, lon: -73.9560, r1: 3250, r2: 4100 },
+  { name: 'Windsor Terrace',  lat: 40.6540, lon: -73.9770, r1: 3350, r2: 4350 },
+  { name: 'Sunset Park',      lat: 40.6510, lon: -74.0065, r1: 2650, r2: 3350 },
+  { name: 'Ditmas Park',      lat: 40.6400, lon: -73.9635, r1: 2750, r2: 3500 },
+  { name: 'Kensington',       lat: 40.6405, lon: -73.9765, r1: 2550, r2: 3250 },
+  { name: 'Bay Ridge',        lat: 40.6260, lon: -74.0300, r1: 2550, r2: 3250 },
+  { name: 'Midwood',          lat: 40.6170, lon: -73.9570, r1: 2350, r2: 2950 },
+  { name: 'Bensonhurst',      lat: 40.6085, lon: -73.9985, r1: 2300, r2: 2900 },
+  { name: 'Marine Park',      lat: 40.6085, lon: -73.9245, r1: 2350, r2: 2950 },
+  { name: 'Sheepshead Bay',   lat: 40.5885, lon: -73.9495, r1: 2400, r2: 3050 },
+  { name: 'Canarsie',         lat: 40.6405, lon: -73.9015, r1: 2300, r2: 2850 },
+  { name: 'East New York',    lat: 40.6685, lon: -73.8840, r1: 2350, r2: 2900 },
+  { name: 'Brighton Beach',   lat: 40.5785, lon: -73.9615, r1: 2450, r2: 3100 },
+  { name: 'Coney Island',     lat: 40.5765, lon: -73.9840, r1: 2350, r2: 2900 }
+];
+
+const BROOKLYN_POLY = [
+  [40.7392, -73.9575], [40.7375, -73.9460], [40.7285, -73.9395], [40.7240, -73.9305],
+  [40.7155, -73.9265], [40.7085, -73.9165], [40.7005, -73.9105], [40.6925, -73.9015],
+  [40.6880, -73.8880], [40.6855, -73.8725], [40.6780, -73.8645], [40.6635, -73.8580],
+  [40.6515, -73.8575], [40.6435, -73.8710], [40.6315, -73.8835], [40.6225, -73.8965],
+  [40.6080, -73.9025], [40.5945, -73.8915], [40.5850, -73.8895], [40.5855, -73.9040],
+  [40.5960, -73.9170], [40.5850, -73.9245], [40.5785, -73.9365], [40.5740, -73.9555],
+  [40.5725, -73.9800], [40.5735, -74.0065], [40.5800, -74.0110], [40.5865, -73.9985],
+  [40.5985, -74.0055], [40.6075, -74.0345], [40.6195, -74.0410], [40.6365, -74.0375],
+  [40.6485, -74.0265], [40.6605, -74.0155], [40.6725, -74.0195], [40.6815, -74.0145],
+  [40.6875, -74.0045], [40.6975, -73.9990], [40.7042, -73.9910], [40.7045, -73.9790],
+  [40.7080, -73.9710], [40.7155, -73.9665], [40.7250, -73.9615], [40.7330, -73.9615]
+];
+
+const MANHATTAN_POLY = [
+  [40.7025, -74.0155], [40.7070, -74.0030], [40.7105, -73.9885], [40.7115, -73.9775],
+  [40.7240, -73.9735], [40.7355, -73.9730], [40.7450, -73.9705], [40.7555, -73.9625],
+  [40.7685, -73.9505], [40.7820, -73.9435], [40.7935, -73.9420],
+  [40.7955, -73.9755], [40.7795, -73.9875], [40.7630, -73.9995], [40.7490, -74.0085],
+  [40.7330, -74.0105], [40.7185, -74.0135], [40.7045, -74.0185]
+];
+
+const PROSPECT_PARK_POLY = [
+  [40.6728, -73.9700], [40.6645, -73.9622], [40.6512, -73.9632],
+  [40.6525, -73.9735], [40.6635, -73.9772]
+];
+
+const SUBWAY_LINES = [
+  { color: '#A7A9AC', pts: [[40.7357,-73.9906],[40.7173,-73.9569],[40.7141,-73.9503],[40.7146,-73.9441],[40.7077,-73.9398],[40.7062,-73.9331],[40.7066,-73.9229],[40.6998,-73.9116],[40.6783,-73.9053],[40.6461,-73.9018]] },
+  { color: '#6CBE45', pts: [[40.7390,-73.9545],[40.7314,-73.9544],[40.7246,-73.9513],[40.7141,-73.9503],[40.6896,-73.9535],[40.6889,-73.9601],[40.6881,-73.9668],[40.6861,-73.9909],[40.6708,-73.9883],[40.6604,-73.9795],[40.6440,-73.9797]] },
+  { color: '#2850AD', pts: [[40.7235,-74.0030],[40.7102,-74.0076],[40.6993,-73.9905],[40.6923,-73.9873],[40.6861,-73.9739],[40.6833,-73.9658],[40.6804,-73.9504],[40.6794,-73.9307],[40.6783,-73.9053],[40.6754,-73.8721]] },
+  { color: '#00933C', pts: [[40.7794,-73.9556],[40.7527,-73.9772],[40.7357,-73.9906],[40.7102,-74.0076],[40.6932,-73.9900],[40.6844,-73.9776],[40.6707,-73.9581],[40.6689,-73.9329],[40.6662,-73.8841]] },
+  { color: '#EE352E', pts: [[40.7515,-73.9955],[40.7102,-74.0076],[40.6975,-73.9930],[40.6932,-73.9900],[40.6844,-73.9776],[40.6752,-73.9710],[40.6707,-73.9581],[40.6328,-73.9476]] },
+  { color: '#FF6319', pts: [[40.7590,-73.9810],[40.7235,-74.0030],[40.7014,-73.9867],[40.6923,-73.9873],[40.6861,-73.9909],[40.6803,-73.9950],[40.6708,-73.9883],[40.6663,-73.9803],[40.6604,-73.9795],[40.6440,-73.9797],[40.6298,-73.9770],[40.5774,-73.9812]] },
+  { color: '#FCCC0A', pts: [[40.7794,-73.9556],[40.7590,-73.9810],[40.7357,-73.9906],[40.7235,-74.0030],[40.6906,-73.9818],[40.6844,-73.9776],[40.6771,-73.9724],[40.6616,-73.9622],[40.6505,-73.9629],[40.6409,-73.9638],[40.6351,-73.9628],[40.6087,-73.9577],[40.5869,-73.9542],[40.5776,-73.9614],[40.5774,-73.9812]] },
+  { color: '#FCCC0A', pts: [[40.6844,-73.9776],[40.6773,-73.9831],[40.6708,-73.9883],[40.6551,-74.0035],[40.6414,-74.0179],[40.6297,-74.0255],[40.6227,-74.0284],[40.6166,-74.0309]] },
+  { color: '#FF6319', pts: [[40.6551,-74.0035],[40.6463,-73.9943],[40.6079,-74.0017],[40.5774,-73.9812]] },
+  { color: '#996633', pts: [[40.7102,-74.0076],[40.7084,-73.9578],[40.6972,-73.9357],[40.6896,-73.9223],[40.6783,-73.9053]] }
+];
+
+// ============================================================
+// 2. ENGINES: COMMUTE, NYPD SAFETY, & RENT (IDW)
+// ============================================================
+
+const COS_LAT = Math.cos(40.665 * Math.PI / 180);
+
+function distMeters(lat1, lon1, lat2, lon2) {
+  const dy = (lat1 - lat2) * 111132;
+  const dx = (lon1 - lon2) * 111320 * COS_LAT;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function walkOrFeederMinutes(meters) {
+  const rawWalk = (meters * 1.24) / 80;
+  if (rawWalk <= 16) return { min: rawWalk, mode: 'walk' };
+  return { min: 16 + (rawWalk - 16) * 0.55, mode: 'bus' };
+}
+
+function computeSingleHubCommute(lat, lon, hubId) {
+  let bestTotal = Infinity, bestStation = null, bestAccess = null, bestTransit = 0;
+  for (let i = 0; i < STATIONS.length; i++) {
+    const s = STATIONS[i];
+    const access = walkOrFeederMinutes(distMeters(lat, lon, s.lat, s.lon));
+    const total = access.min + s.t[hubId];
+    if (total < bestTotal) { bestTotal = total; bestStation = s; bestAccess = access; bestTransit = s.t[hubId]; }
+  }
+  return { total: bestTotal, station: bestStation, accessMin: bestAccess.min, accessMode: bestAccess.mode, transitMin: bestTransit };
+}
+
+function computeSubsetCommute(lat, lon, hubIds) {
+  let sum = 0, accessSum = 0, transitSum = 0;
+  const counts = new Map();
+  let lastRes = null;
+  for (const hid of hubIds) {
+    const r = computeSingleHubCommute(lat, lon, hid);
+    sum += r.total; accessSum += r.accessMin; transitSum += r.transitMin;
+    counts.set(r.station, (counts.get(r.station) || 0) + 1);
+    lastRes = r;
+  }
+  let primaryStation = lastRes.station, maxC = 0;
+  for (const [st, c] of counts.entries()) { if (c > maxC) { maxC = c; primaryStation = st; } }
+  const n = hubIds.length;
+  return { total: sum / n, station: primaryStation, accessMin: accessSum / n, accessMode: lastRes.accessMode, transitMin: transitSum / n };
+}
+
+function lookupPrecinct(lat, lon) {
+  let best = PRECINCTS[0], bestD = Infinity;
+  for (const p of PRECINCTS) {
+    for (const a of p.anchors) {
+      const d = distMeters(lat, lon, a[0], a[1]);
+      if (d < bestD) { bestD = d; best = p; }
+    }
+  }
+  return best;
+}
+
+function computeRentAt(lat, lon, sizeKey) {
+  // Smooth inverse-distance weighted (p=2.6) interpolation across 32 StreetEasy neighborhood medians
+  let wSum = 0, vSum = 0;
+  for (const h of NEIGHBORHOODS) {
+    const d = distMeters(lat, lon, h.lat, h.lon);
+    if (d < 80) return h[sizeKey];
+    const w = 1 / Math.pow(d / 1000, 2.6);
+    wSum += w;
+    vSum += w * h[sizeKey];
+  }
+  return Math.round((vSum / wSum) / 50) * 50;
+}
+
+function nearestHood(lat, lon) {
+  let best = NEIGHBORHOODS[0], bestD = Infinity;
+  for (const h of NEIGHBORHOODS) {
+    const d = distMeters(lat, lon, h.lat, h.lon);
+    if (d < bestD) { bestD = d; best = h; }
+  }
+  return best;
+}
+
+function pointInPoly(lat, lon, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const yi = poly[i][0], xi = poly[i][1], yj = poly[j][0], xj = poly[j][1];
+    if (((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
+function interpolateStops(val, stops) {
+  if (val <= stops[0].t) return stops[0].rgb;
+  const last = stops[stops.length - 1];
+  if (val >= last.t) return last.rgb;
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i], b = stops[i + 1];
+    if (val >= a.t && val <= b.t) {
+      const f = (val - a.t) / (b.t - a.t);
+      return [
+        Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * f),
+        Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * f),
+        Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * f)
+      ];
+    }
+  }
+  return last.rgb;
+}
+
+const COMMUTE_STOPS = [
+  { t: 12, rgb: [5, 150, 105] }, { t: 20, rgb: [16, 185, 129] }, { t: 28, rgb: [132, 204, 22] },
+  { t: 36, rgb: [250, 204, 21] }, { t: 44, rgb: [249, 115, 22] }, { t: 54, rgb: [239, 68, 68] }, { t: 65, rgb: [147, 51, 234] }
+];
+const VIOLENT_STOPS = [
+  { t: 1.8, rgb: [5, 150, 105] }, { t: 3.5, rgb: [16, 185, 129] }, { t: 5.5, rgb: [132, 204, 22] },
+  { t: 8.0, rgb: [250, 204, 21] }, { t: 10.5, rgb: [249, 115, 22] }, { t: 13.5, rgb: [239, 68, 68] }, { t: 17.0, rgb: [153, 27, 27] }
+];
+const ALL7_STOPS = [
+  { t: 7, rgb: [5, 150, 105] }, { t: 12, rgb: [16, 185, 129] }, { t: 16, rgb: [132, 204, 22] },
+  { t: 21, rgb: [250, 204, 21] }, { t: 25, rgb: [249, 115, 22] }, { t: 30, rgb: [239, 68, 68] }, { t: 34, rgb: [153, 27, 27] }
+];
+const RENT1_STOPS = [
+  { t: 2300, rgb: [5, 150, 105] }, { t: 2800, rgb: [16, 185, 129] }, { t: 3300, rgb: [132, 204, 22] },
+  { t: 3800, rgb: [250, 204, 21] }, { t: 4200, rgb: [249, 115, 22] }, { t: 4600, rgb: [239, 68, 68] }, { t: 4900, rgb: [147, 51, 234] }
+];
+const RENT2_STOPS = [
+  { t: 2900, rgb: [5, 150, 105] }, { t: 3500, rgb: [16, 185, 129] }, { t: 4200, rgb: [132, 204, 22] },
+  { t: 4900, rgb: [250, 204, 21] }, { t: 5500, rgb: [249, 115, 22] }, { t: 6200, rgb: [239, 68, 68] }, { t: 6800, rgb: [147, 51, 234] }
+];
+
+function commuteColorHex(m) { const [r,g,b] = interpolateStops(m, COMMUTE_STOPS); return `rgb(${r},${g},${b})`; }
+function safetyColorHex(rate, m) { const [r,g,b] = interpolateStops(rate, m === 'violent' ? VIOLENT_STOPS : ALL7_STOPS); return `rgb(${r},${g},${b})`; }
+function rentColorRGB(v, sizeKey) { return interpolateStops(v, sizeKey === 'r1' ? RENT1_STOPS : RENT2_STOPS); }
+function rentColorHex(v, sizeKey) { const [r,g,b] = rentColorRGB(v, sizeKey); return `rgb(${r},${g},${b})`; }
+function fmtK(v) { return `$${(v / 1000).toFixed(1)}k`; }
+
+// ============================================================
+// 3. STATE, SHARED CAMERA, & 3 CACHED OFFSCREEN HEATMAPS
+// ============================================================
+
+let activeMode = 'commute'; // 'commute' | 'safety' | 'rent'
+let safetyMetric = 'violent'; // 'violent' | 'all7'
+let rentSize = 'r2'; // 'r1' | 'r2' (default 2BR)
+let selectedHubs = new Set(PRESETS.both);
+let maxCommuteFilter = 70;
+let maxSafetyFilter = 18;
+let maxRentFilter = 7000;
+let pinnedSpot = { lat: 40.6710, lon: -73.9785, name: 'Park Slope' };
+let hoverSpot = null;
+
+const VIEW = { latMin: 40.563, latMax: 40.788, lonMin: -74.052, lonMax: -73.848 };
+const camera = { zoom: 1.0, centerLat: (VIEW.latMin + VIEW.latMax) / 2, centerLon: (VIEW.lonMin + VIEW.lonMax) / 2 };
+
+const canvas = document.getElementById('mapCanvas');
+const ctx = canvas.getContext('2d');
+let baseScale = 1;
+
+const GRID_W = 260, GRID_H = 240;
+let gridMask = new Uint8Array(GRID_W * GRID_H);
+let gridPrecinctIdx = new Int16Array(GRID_W * GRID_H);
+let gridCommuteVals = new Float32Array(GRID_W * GRID_H);
+
+const commuteCanvas = document.createElement('canvas'); commuteCanvas.width = GRID_W; commuteCanvas.height = GRID_H;
+const commuteCtx = commuteCanvas.getContext('2d');
+const safetyCanvas = document.createElement('canvas'); safetyCanvas.width = GRID_W; safetyCanvas.height = GRID_H;
+const safetyCtx = safetyCanvas.getContext('2d');
+const rentCanvas = document.createElement('canvas'); rentCanvas.width = GRID_W; rentCanvas.height = GRID_H;
+const rentCtx = rentCanvas.getContext('2d');
+
+function initStaticGrids() {
+  for (let gy = 0; gy < GRID_H; gy++) {
+    const lat = VIEW.latMax - (gy / (GRID_H - 1)) * (VIEW.latMax - VIEW.latMin);
+    for (let gx = 0; gx < GRID_W; gx++) {
+      const lon = VIEW.lonMin + (gx / (GRID_W - 1)) * (VIEW.lonMax - VIEW.lonMin);
+      const idx = gy * GRID_W + gx;
+      if (pointInPoly(lat, lon, BROOKLYN_POLY)) {
+        gridMask[idx] = 1;
+        gridPrecinctIdx[idx] = PRECINCTS.indexOf(lookupPrecinct(lat, lon));
+      } else {
+        gridMask[idx] = 0;
+        gridPrecinctIdx[idx] = -1;
+      }
+    }
+  }
+}
+
+function rebuildCommuteHeatmap() {
+  const img = commuteCtx.createImageData(GRID_W, GRID_H);
+  const d = img.data;
+  const hubArr = Array.from(selectedHubs);
+  const filterOn = maxCommuteFilter < 70;
+  for (let gy = 0; gy < GRID_H; gy++) {
+    const lat = VIEW.latMax - (gy / (GRID_H - 1)) * (VIEW.latMax - VIEW.latMin);
+    for (let gx = 0; gx < GRID_W; gx++) {
+      const idx = gy * GRID_W + gx;
+      if (!gridMask[idx]) { gridCommuteVals[idx] = 0; continue; }
+      const lon = VIEW.lonMin + (gx / (GRID_W - 1)) * (VIEW.lonMax - VIEW.lonMin);
+      const res = computeSubsetCommute(lat, lon, hubArr);
+      gridCommuteVals[idx] = res.total;
+      const [r, g, b] = interpolateStops(res.total, COMMUTE_STOPS);
+      const p = idx * 4;
+      d[p] = r; d[p+1] = g; d[p+2] = b;
+      d[p+3] = (filterOn && res.total > maxCommuteFilter) ? 46 : 218;
+    }
+  }
+  commuteCtx.putImageData(img, 0, 0);
+}
+
+function rebuildSafetyHeatmap() {
+  const img = safetyCtx.createImageData(GRID_W, GRID_H);
+  const d = img.data;
+  const maxS = safetyMetric === 'violent' ? 18 : 35;
+  const filterOn = maxSafetyFilter < maxS;
+  for (let gy = 0; gy < GRID_H; gy++) {
+    for (let gx = 0; gx < GRID_W; gx++) {
+      const idx = gy * GRID_W + gx;
+      if (!gridMask[idx]) continue;
+      const pidx = gridPrecinctIdx[idx];
+      const pct = PRECINCTS[pidx];
+      const rate = safetyMetric === 'violent' ? pct.violentRate : pct.all7Rate;
+      const isBorder = (gx + 1 < GRID_W && gridMask[idx + 1] && gridPrecinctIdx[idx + 1] !== pidx) ||
+                       (gy + 1 < GRID_H && gridMask[idx + GRID_W] && gridPrecinctIdx[idx + GRID_W] !== pidx);
+      const p = idx * 4;
+      if (isBorder) { d[p] = 15; d[p+1] = 23; d[p+2] = 42; d[p+3] = 140; }
+      else {
+        const [r, g, b] = interpolateStops(rate, safetyMetric === 'violent' ? VIOLENT_STOPS : ALL7_STOPS);
+        d[p] = r; d[p+1] = g; d[p+2] = b;
+        d[p+3] = (filterOn && rate > maxSafetyFilter) ? 46 : 212;
+      }
+    }
+  }
+  safetyCtx.putImageData(img, 0, 0);
+}
+
+function rebuildRentHeatmap() {
+  const img = rentCtx.createImageData(GRID_W, GRID_H);
+  const d = img.data;
+  const maxR = rentSize === 'r1' ? 5000 : 7000;
+  const filterOn = maxRentFilter < maxR;
+  for (let gy = 0; gy < GRID_H; gy++) {
+    const lat = VIEW.latMax - (gy / (GRID_H - 1)) * (VIEW.latMax - VIEW.latMin);
+    for (let gx = 0; gx < GRID_W; gx++) {
+      const idx = gy * GRID_W + gx;
+      if (!gridMask[idx]) continue;
+      const lon = VIEW.lonMin + (gx / (GRID_W - 1)) * (VIEW.lonMax - VIEW.lonMin);
+      const rent = computeRentAt(lat, lon, rentSize);
+      const [r, g, b] = rentColorRGB(rent, rentSize);
+      const p = idx * 4;
+      d[p] = r; d[p+1] = g; d[p+2] = b;
+      d[p+3] = (filterOn && rent > maxRentFilter) ? 46 : 220;
+    }
+  }
+  rentCtx.putImageData(img, 0, 0);
+}
+
+function updateBaseScale(rect) {
+  const geoW = (VIEW.lonMax - VIEW.lonMin) * COS_LAT;
+  const geoH = (VIEW.latMax - VIEW.latMin);
+  baseScale = Math.min((rect.width - 24) / geoW, (rect.height - 24) / geoH);
+}
+function project(lat, lon) {
+  const rect = canvas.getBoundingClientRect();
+  const s = baseScale * camera.zoom;
+  return [rect.width / 2 + (lon - camera.centerLon) * COS_LAT * s, rect.height / 2 - (lat - camera.centerLat) * s];
+}
+function unproject(x, y) {
+  const rect = canvas.getBoundingClientRect();
+  const s = baseScale * camera.zoom;
+  return [camera.centerLat - (y - rect.height / 2) / s, camera.centerLon + (x - rect.width / 2) / (COS_LAT * s)];
+}
+function clampCamera() {
+  camera.zoom = Math.max(1.0, Math.min(4.8, camera.zoom));
+  camera.centerLat = Math.max(40.57, Math.min(40.78, camera.centerLat));
+  camera.centerLon = Math.max(-74.045, Math.min(-73.855, camera.centerLon));
+  document.getElementById('zoomReadout').textContent = `${camera.zoom.toFixed(1)}×`;
+}
+
+// ============================================================
+// 4. CANVAS RENDERING
+// ============================================================
+
+function getThemeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const isLight = document.documentElement.classList.contains('light') ||
+    (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches && !document.documentElement.classList.contains('dark'));
+  return {
+    isLight,
+    water: isLight ? '#e8f1f8' : '#0f172a',
+    manhattanFill: isLight ? '#dce3ec' : '#1e293b',
+    manhattanStroke: isLight ? '#94a3b8' : '#475569',
+    bkStroke: isLight ? '#334155' : '#94a3b8',
+    parkFill: isLight ? 'rgba(34, 197, 94, 0.22)' : 'rgba(34, 197, 94, 0.18)',
+    labelText: isLight ? '#0f172a' : '#f8fafc',
+    labelHalo: isLight ? 'rgba(255,255,255,0.88)' : 'rgba(15,23,42,0.88)',
+    pillBg: isLight ? 'rgba(255,255,255,0.92)' : 'rgba(15,23,42,0.88)',
+    pillBorder: isLight ? 'rgba(15,23,42,0.22)' : 'rgba(248,250,252,0.25)',
+    muted: cs.getPropertyValue('--muted-foreground').trim() || (isLight ? '#64748b' : '#94a3b8')
+  };
+}
+
+function drawPolygon(poly, fill, stroke, lw = 1.2) {
+  ctx.beginPath();
+  poly.forEach(([lat, lon], idx) => { const [x, y] = project(lat, lon); if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+}
+
+function drawCommuteContours(theme, viewX, viewY, viewW, viewH) {
+  const levels = [20, 30, 40, 50];
+  ctx.save();
+  ctx.fillStyle = theme.isLight ? 'rgba(15,23,42,0.4)' : 'rgba(255,255,255,0.44)';
+  const cellW = viewW / (GRID_W - 1), cellH = viewH / (GRID_H - 1);
+  const dot = Math.max(1.2, Math.min(2.2, camera.zoom * 0.9));
+  for (let gy = 1; gy < GRID_H - 1; gy++) {
+    for (let gx = 1; gx < GRID_W - 1; gx++) {
+      const idx = gy * GRID_W + gx;
+      if (!gridMask[idx]) continue;
+      const v = gridCommuteVals[idx], vr = gridCommuteVals[idx + 1], vd = gridCommuteVals[idx + GRID_W];
+      for (const lvl of levels) {
+        if ((v < lvl && vr >= lvl) || (v >= lvl && vr < lvl) || (v < lvl && vd >= lvl) || (v >= lvl && vd < lvl)) {
+          ctx.fillRect(viewX + gx * cellW, viewY + gy * cellH, dot, dot); break;
+        }
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawMap() {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  updateBaseScale(rect);
+
+  const theme = getThemeColors();
+  ctx.fillStyle = theme.water;
+  ctx.fillRect(0, 0, rect.width, rect.height);
+
+  // Water labels
+  ctx.save();
+  ctx.font = 'italic 11px system-ui, sans-serif';
+  ctx.fillStyle = theme.isLight ? 'rgba(71,85,105,0.45)' : 'rgba(148,163,184,0.35)';
+  ctx.textAlign = 'center';
+  let [wx, wy] = project(40.719, -73.972); ctx.fillText('East River', wx, wy);
+  [wx, wy] = project(40.668, -74.034); ctx.fillText('Upper Bay', wx, wy);
+  [wx, wy] = project(40.605, -73.872); ctx.fillText('Jamaica Bay', wx, wy);
+  ctx.restore();
+
+  // Manhattan
+  drawPolygon(MANHATTAN_POLY, theme.manhattanFill, theme.manhattanStroke, 1.2);
+  ctx.save();
+  ctx.font = '600 10px system-ui, sans-serif';
+  ctx.fillStyle = theme.muted;
+  ctx.textAlign = 'center';
+  const [mhX, mhY] = project(40.768, -73.975); ctx.fillText('MANHATTAN', mhX, mhY);
+  ctx.restore();
+
+  // Brooklyn active heatmap layer
+  const [vx1, vy1] = project(VIEW.latMax, VIEW.lonMin);
+  const [vx2, vy2] = project(VIEW.latMin, VIEW.lonMax);
+  const viewW = vx2 - vx1, viewH = vy2 - vy1;
+
+  ctx.save();
+  ctx.beginPath();
+  BROOKLYN_POLY.forEach(([lat, lon], idx) => { const [x, y] = project(lat, lon); if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.closePath();
+  ctx.fillStyle = theme.manhattanFill;
+  ctx.fill();
+  ctx.clip();
+
+  ctx.imageSmoothingEnabled = (activeMode !== 'safety');
+  const srcCanvas = activeMode === 'commute' ? commuteCanvas : (activeMode === 'safety' ? safetyCanvas : rentCanvas);
+  ctx.drawImage(srcCanvas, vx1, vy1, viewW, viewH);
+
+  drawPolygon(PROSPECT_PARK_POLY, theme.parkFill, 'rgba(22,163,74,0.5)', 1);
+  if (activeMode === 'commute' && document.getElementById('toggleContours').checked) {
+    drawCommuteContours(theme, vx1, vy1, viewW, viewH);
+  }
+  ctx.restore();
+  drawPolygon(BROOKLYN_POLY, null, theme.bkStroke, 1.5);
+
+  // Subway lines
+  if (document.getElementById('toggleSubway').checked) {
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.globalAlpha = activeMode === 'commute' ? 0.92 : 0.52;
+    for (const line of SUBWAY_LINES) {
+      ctx.beginPath();
+      line.pts.forEach(([lat, lon], idx) => { const [x, y] = project(lat, lon); if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.strokeStyle = theme.isLight ? 'rgba(255,255,255,0.65)' : 'rgba(15,23,42,0.7)'; ctx.lineWidth = 2.8; ctx.stroke();
+      ctx.strokeStyle = line.color; ctx.lineWidth = 1.6; ctx.stroke();
+    }
+    for (const s of STATIONS) {
+      const [x, y] = project(s.lat, s.lon);
+      ctx.beginPath(); ctx.arc(x, y, camera.zoom > 2 ? 2.6 : 1.9, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 0.8; ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Precinct labels in Safety mode ("Pct 78" instead of "78th")
+  if (activeMode === 'safety' && document.getElementById('toggleContours').checked) {
+    ctx.save();
+    ctx.font = `700 ${camera.zoom > 1.8 ? 10.5 : 9}px ui-monospace, SFMono-Regular, monospace`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const p of PRECINCTS) {
+      const [px, py] = project(p.label[0], p.label[1]);
+      const rate = safetyMetric === 'violent' ? p.violentRate : p.all7Rate;
+      const txt = camera.zoom >= 1.7 ? `Pct ${p.id} (${rate})` : `Pct ${p.id}`;
+      ctx.lineWidth = 3; ctx.strokeStyle = theme.labelHalo; ctx.strokeText(txt, px, py);
+      ctx.fillStyle = theme.labelText; ctx.fillText(txt, px, py);
+    }
+    ctx.restore();
+  }
+
+  // Neighborhood labels + Rent Price Badge Overlay!
+  const showLabels = document.getElementById('toggleLabels').checked;
+  const showRentBadges = document.getElementById('toggleRentOverlay').checked;
+
+  if (showLabels || showRentBadges) {
+    const baseHoods = new Set([
+      'Greenpoint', 'Williamsburg (N)', 'Bushwick', 'Brooklyn Heights', 'Fort Greene',
+      'Bed-Stuy', 'Park Slope', 'Crown Heights', 'Red Hook', 'Sunset Park',
+      'Ditmas Park', 'Bay Ridge', 'Midwood', 'Bensonhurst', 'Canarsie',
+      'East New York', 'Sheepshead Bay', 'Coney Island'
+    ]);
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const h of NEIGHBORHOODS) {
+      if (camera.zoom < 1.5 && !baseHoods.has(h.name)) continue;
+      const [x, y] = project(h.lat, h.lon);
+      const yBase = (activeMode === 'safety' && document.getElementById('toggleContours').checked) ? y + 11 : y;
+
+      if (showLabels) {
+        ctx.font = `600 ${camera.zoom > 1.8 ? 11 : 10}px system-ui, -apple-system, sans-serif`;
+        ctx.lineWidth = 3; ctx.strokeStyle = theme.labelHalo; ctx.strokeText(h.name, x, yBase);
+        ctx.fillStyle = theme.labelText; ctx.fillText(h.name, x, yBase);
+      }
+
+      if (showRentBadges) {
+        const rent = h[rentSize];
+        const txt = fmtK(rent);
+        ctx.font = '700 9.5px ui-monospace, SFMono-Regular, monospace';
+        const tw = ctx.measureText(txt).width;
+        const pw = tw + 8, ph = 14;
+        const py = showLabels ? yBase + 13 : yBase;
+        const rx = x - pw / 2, ry = py - ph / 2;
+
+        // Pill background
+        ctx.beginPath();
+        ctx.roundRect(rx, ry, pw, ph, 4);
+        ctx.fillStyle = theme.pillBg;
+        ctx.fill();
+        ctx.strokeStyle = theme.pillBorder;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Price text colored by rent tier
+        ctx.fillStyle = theme.isLight ? '#0f172a' : '#f8fafc';
+        ctx.fillText(txt, x, py + 0.5);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Manhattan Hub Pins
+  for (const hub of HUBS) {
+    const [x, y] = project(hub.lat, hub.lon);
+    const isSel = selectedHubs.has(hub.id);
+    ctx.save();
+    if (isSel) {
+      ctx.beginPath(); ctx.arc(x, y, 9.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.24)'; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(x, y, isSel ? 5 : 3.4, 0, Math.PI * 2);
+    ctx.fillStyle = isSel ? '#2563eb' : (theme.isLight ? '#64748b' : '#94a3b8');
+    ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+
+    if (isSel || camera.zoom >= 1.5) {
+      ctx.font = `${isSel ? '700 10.5px' : '500 9.5px'} system-ui, sans-serif`;
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3; ctx.strokeStyle = theme.labelHalo; ctx.strokeText(hub.short, x - 8, y);
+      ctx.fillStyle = isSel ? '#2563eb' : theme.muted; ctx.fillText(hub.short, x - 8, y);
+    }
+    ctx.restore();
+  }
+
+  // Pinned Spot Marker
+  if (pinnedSpot) {
+    const [px, py] = project(pinnedSpot.lat, pinnedSpot.lon);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(px, py, 9.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(15, 23, 42, 0.28)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, 5.5, 0, Math.PI * 2); ctx.fillStyle = '#0f172a'; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// ============================================================
+// 5. UI SYNC
+// ============================================================
+
+function mtaBadgesHTML(lines) {
+  return lines.map(l => {
+    const c = MTA_COLORS[l] || { bg: '#64748b', fg: '#fff' };
+    return `<span class="mta-bullet" style="background:${c.bg};color:${c.fg}">${l}</span>`;
+  }).join('');
+}
+
+function syncModeUI() {
+  const isC = activeMode === 'commute', isS = activeMode === 'safety', isR = activeMode === 'rent';
+  const btnCls = (on) => `px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+    on ? 'bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+  }`;
+  document.getElementById('modeCommuteBtn').className = btnCls(isC);
+  document.getElementById('modeSafetyBtn').className = btnCls(isS);
+  document.getElementById('modeRentBtn').className = btnCls(isR);
+
+  document.getElementById('commuteControls').classList.toggle('hidden', !isC);
+  document.getElementById('safetyControls').classList.toggle('hidden', !isS);
+  document.getElementById('rentControls').classList.toggle('hidden', !isR);
+
+  document.getElementById('contourLabel').textContent = isS ? 'Precinct Labels' : '10-Min Contours';
+  document.getElementById('rentOverlayLabel').textContent = `Rent Badges (${rentSize === 'r1' ? '1BR' : '2BR'})`;
+
+  if (isC) {
+    document.getElementById('headerSubtitleBadge').textContent = 'Weekday AM Rush · Subway + Walk';
+    document.getElementById('mapModeDot').className = 'w-2 h-2 rounded-full bg-blue-500';
+    document.getElementById('mapModeText').textContent = `Commute (${selectedHubs.size === 1 ? HUBS.find(h => selectedHubs.has(h.id)).short : `${selectedHubs.size}-Hub Avg`})`;
+    document.getElementById('legendTitle').textContent = 'Door-to-Door Commute';
+    document.getElementById('legendUnit').textContent = 'Minutes';
+    document.getElementById('legendBar').style.background = 'linear-gradient(90deg, #059669 0%, #10b981 18%, #84cc16 36%, #facc15 52%, #f97316 68%, #ef4444 84%, #9333ea 100%)';
+    document.getElementById('legendTicks').innerHTML = '<span>12m</span><span>25m</span><span>35m</span><span>45m</span><span>60m+</span>';
+  } else if (isS) {
+    document.getElementById('headerSubtitleBadge').textContent = 'Official NYPD CompStat · 23 Brooklyn Precincts';
+    document.getElementById('mapModeDot').className = 'w-2 h-2 rounded-full bg-emerald-500';
+    document.getElementById('mapModeText').textContent = `Safety · ${safetyMetric === 'violent' ? 'Violent / 1k' : 'All 7 Majors / 1k'}`;
+    document.getElementById('legendTitle').textContent = safetyMetric === 'violent' ? 'Violent Major Felonies' : 'All 7 Major Felonies';
+    document.getElementById('legendUnit').textContent = 'per 1k / yr';
+    document.getElementById('legendBar').style.background = 'linear-gradient(90deg, #059669 0%, #10b981 20%, #84cc16 40%, #facc15 58%, #f97316 74%, #ef4444 88%, #991b1b 100%)';
+    document.getElementById('legendTicks').innerHTML = safetyMetric === 'violent'
+      ? '<span>&lt;2</span><span>4</span><span>8</span><span>12</span><span>16+</span>'
+      : '<span>&lt;8</span><span>14</span><span>20</span><span>26</span><span>33+</span>';
+  } else {
+    const lbl = rentSize === 'r1' ? '1-Bedroom' : '2-Bedroom';
+    document.getElementById('headerSubtitleBadge').textContent = `StreetEasy Median Asking Rent · ${lbl}`;
+    document.getElementById('mapModeDot').className = 'w-2 h-2 rounded-full bg-amber-500';
+    document.getElementById('mapModeText').textContent = `Median ${lbl} Rent`;
+    document.getElementById('legendTitle').textContent = `Median ${lbl} Rent`;
+    document.getElementById('legendUnit').textContent = '$/month';
+    document.getElementById('legendBar').style.background = 'linear-gradient(90deg, #059669 0%, #10b981 18%, #84cc16 36%, #facc15 54%, #f97316 72%, #ef4444 86%, #9333ea 100%)';
+    document.getElementById('legendTicks').innerHTML = rentSize === 'r1'
+      ? '<span>$2.3k</span><span>$3.0k</span><span>$3.8k</span><span>$4.4k</span><span>$4.9k+</span>'
+      : '<span>$2.9k</span><span>$3.8k</span><span>$4.8k</span><span>$5.8k</span><span>$6.8k+</span>';
+  }
+
+  // Sub-buttons
+  const subCls = (on) => `px-2.5 py-1 rounded-md font-medium cursor-pointer ${on ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}`;
+  document.getElementById('metricViolentBtn').className = subCls(safetyMetric === 'violent');
+  document.getElementById('metricAll7Btn').className = subCls(safetyMetric === 'all7');
+  document.getElementById('rent1brBtn').className = subCls(rentSize === 'r1');
+  document.getElementById('rent2brBtn').className = subCls(rentSize === 'r2');
+}
+
+function renderHubButtons() {
+  const container = document.getElementById('hubButtons');
+  container.innerHTML = HUBS.map(h => {
+    const active = selectedHubs.has(h.id);
+    return `<button data-hub="${h.id}" class="hub-btn text-xs px-2.5 py-1.5 rounded-lg border cursor-pointer font-medium flex items-center gap-1.5 ${
+      active ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] shadow-sm'
+             : 'bg-[var(--background)]/70 text-[var(--muted-foreground)] border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--foreground)]'
+    }"><span class="text-[10px]">${active ? '✓' : '+'}</span><span>${h.short}</span></button>`;
+  }).join('');
+  container.querySelectorAll('button').forEach(b => b.addEventListener('click', () => toggleHub(b.dataset.hub)));
+
+  const n = selectedHubs.size;
+  document.getElementById('hubCountBadge').textContent = n === 1 ? '1 hub selected' : `${n} of 7 selected · Avg`;
+  const selList = HUBS.filter(h => selectedHubs.has(h.id));
+  document.getElementById('hubMeta').innerHTML = n === 1
+    ? `<span><strong class="text-[var(--foreground)]">${selList[0].name}:</strong> ${selList[0].desc}</span><span class="flex items-center gap-1 shrink-0">${mtaBadgesHTML(selList[0].bestLines.slice(0,6))}</span>`
+    : `<span>Averaging commutes across: <strong class="text-[var(--foreground)]">${selList.map(h => h.short).join(', ')}</strong></span><span class="text-[11px]">Click pills or map pins to toggle</span>`;
+}
+
+function toggleHub(id) {
+  if (selectedHubs.has(id)) { if (selectedHubs.size === 1) return; selectedHubs.delete(id); }
+  else selectedHubs.add(id);
+  renderHubButtons(); rebuildCommuteHeatmap(); syncModeUI(); drawMap();
+  updateInspector(hoverSpot || pinnedSpot, !!hoverSpot); renderNeighborhoodList();
+}
+
+function applyPreset(key) {
+  selectedHubs = new Set(PRESETS[key]);
+  renderHubButtons(); rebuildCommuteHeatmap(); syncModeUI(); drawMap();
+  updateInspector(hoverSpot || pinnedSpot, !!hoverSpot); renderNeighborhoodList();
+}
+
+function updateInspector(spot, isHover = false) {
+  const target = spot || pinnedSpot;
+  if (!target) return;
+
+  const hubArr = Array.from(selectedHubs);
+  const cRes = computeSubsetCommute(target.lat, target.lon, hubArr);
+  const cMin = Math.round(cRes.total);
+  const pct = lookupPrecinct(target.lat, target.lon);
+  const sRate = safetyMetric === 'violent' ? pct.violentRate : pct.all7Rate;
+  const r1 = computeRentAt(target.lat, target.lon, 'r1');
+  const r2 = computeRentAt(target.lat, target.lon, 'r2');
+  const activeRent = rentSize === 'r1' ? r1 : r2;
+
+  document.getElementById('inspBadge').textContent = isHover ? 'Hovering Map' : 'Pinned Location';
+  document.getElementById('inspTitle').textContent = target.name;
+
+  const primVal = document.getElementById('inspPrimaryVal');
+  const primSub = document.getElementById('inspPrimarySub');
+  if (activeMode === 'commute') {
+    primVal.textContent = `${cMin} min`;
+    primVal.style.color = commuteColorHex(cRes.total);
+    primSub.textContent = hubArr.length === 1 ? `to ${HUBS.find(h => h.id === hubArr[0]).short}` : `avg of ${hubArr.length} hubs`;
+  } else if (activeMode === 'safety') {
+    primVal.textContent = `${sRate}/1k`;
+    primVal.style.color = safetyColorHex(sRate, safetyMetric);
+    primSub.textContent = `${pct.name} · ${safetyMetric === 'violent' ? 'violent' : 'all 7'}`;
+  } else {
+    primVal.textContent = `$${activeRent.toLocaleString()}`;
+    primVal.style.color = rentColorHex(activeRent, rentSize);
+    primSub.textContent = `median ${rentSize === 'r1' ? '1BR' : '2BR'} / mo`;
+  }
+
+  // 3-Way Summary Strip (Commute | Safety | Rent)
+  document.getElementById('inspSummaryStrip').innerHTML = `
+    <div class="rounded-lg p-2 bg-[var(--background)]/70 border border-[var(--card-border)]">
+      <div class="text-[10px] text-[var(--muted-foreground)]">Commute</div>
+      <div class="font-mono font-bold text-sm mt-0.5" style="color:${commuteColorHex(cRes.total)}">${cMin}m</div>
+      <div class="text-[10px] text-[var(--muted-foreground)] truncate">${cRes.station.name}</div>
+    </div>
+    <div class="rounded-lg p-2 bg-[var(--background)]/70 border border-[var(--card-border)]">
+      <div class="text-[10px] text-[var(--muted-foreground)]">NYPD ${pct.name}</div>
+      <div class="font-mono font-bold text-sm mt-0.5" style="color:${safetyColorHex(pct.violentRate, 'violent')}">${pct.violentRate}/1k</div>
+      <div class="text-[10px] text-[var(--muted-foreground)]">viol · ${pct.all7Rate} all</div>
+    </div>
+    <div class="rounded-lg p-2 bg-[var(--background)]/70 border border-[var(--card-border)]">
+      <div class="text-[10px] text-[var(--muted-foreground)]">Median Rent</div>
+      <div class="font-mono font-bold text-sm mt-0.5" style="color:${rentColorHex(activeRent, rentSize)}">${fmtK(activeRent)}</div>
+      <div class="text-[10px] text-[var(--muted-foreground)]">1BR ${fmtK(r1)} · 2BR ${fmtK(r2)}</div>
+    </div>
+  `;
+
+  const accessLabel = cRes.accessMode === 'bus' ? 'walk/bus' : 'walk';
+  const caveatHTML = pct.note ? `<div class="text-[11px] text-[var(--foreground)] pt-1 border-t border-[var(--card-border)]">Note: ${pct.note}</div>` : '';
+  document.getElementById('inspBreakdown').innerHTML = `
+    <div class="flex items-center justify-between">
+      <span>Subway access</span>
+      <span class="font-mono text-[var(--foreground)]">${Math.round(cRes.accessMin)}m ${accessLabel} + ${Math.round(cRes.transitMin)}m rail</span>
+    </div>
+    <div class="flex items-center justify-between">
+      <span>Lines at ${cRes.station.name}</span>
+      <span class="flex items-center gap-1">${mtaBadgesHTML(cRes.station.lines.slice(0,5))}</span>
+    </div>
+    <div class="flex items-center justify-between">
+      <span>StreetEasy median</span>
+      <span class="font-mono text-[var(--foreground)]">1BR $${r1.toLocaleString()} · 2BR $${r2.toLocaleString()}</span>
+    </div>
+    ${caveatHTML}
+  `;
+
+  document.getElementById('inspBars').innerHTML = HUBS.map(h => {
+    const r = computeSingleHubCommute(target.lat, target.lon, h.id);
+    const m = Math.round(r.total);
+    const pctW = Math.min(100, Math.round((m / 70) * 100));
+    const isSel = selectedHubs.has(h.id);
+    return `
+      <div class="flex items-center gap-2 text-xs ${isSel ? 'font-semibold text-[var(--foreground)]' : 'text-[var(--muted-foreground)] opacity-60'}">
+        <span class="w-28 truncate">${isSel ? '• ' : ''}${h.short}</span>
+        <div class="flex-1 h-2 rounded-full bg-[var(--background)] overflow-hidden">
+          <div class="h-full rounded-full transition-all duration-150" style="width:${pctW}%;background:${commuteColorHex(m)}"></div>
+        </div>
+        <span class="w-8 text-right font-mono tabular-nums">${m}m</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderNeighborhoodList() {
+  const hubArr = Array.from(selectedHubs);
+  const isC = activeMode === 'commute', isS = activeMode === 'safety', isR = activeMode === 'rent';
+  const maxS = safetyMetric === 'violent' ? 18 : 35;
+  const maxR = rentSize === 'r1' ? 5000 : 7000;
+
+  document.getElementById('rankTitle').textContent = isC ? 'Neighborhoods · Commute' : (isS ? 'Neighborhoods · NYPD Safety' : `Neighborhoods · ${rentSize === 'r1' ? '1BR' : '2BR'} Rent`);
+  document.getElementById('rankSub').textContent = isC ? (hubArr.length === 1 ? 'Fastest first' : `Avg of ${hubArr.length} hubs`) : (isS ? 'Safest first' : 'Most affordable first');
+
+  const items = NEIGHBORHOODS.map(h => {
+    const c = computeSubsetCommute(h.lat, h.lon, hubArr);
+    const p = lookupPrecinct(h.lat, h.lon);
+    const sRate = safetyMetric === 'violent' ? p.violentRate : p.all7Rate;
+    const rent = h[rentSize];
+    return { ...h, cMin: c.total, station: c.station.name, pct: p, sRate, rent };
+  }).sort((a, b) => isC ? (a.cMin - b.cMin) : (isS ? (a.sRate - b.sRate) : (a.rent - b.rent)));
+
+  const listEl = document.getElementById('hoodList');
+  listEl.innerHTML = items.map(h => {
+    const mins = Math.round(h.cMin);
+    const dimmed = (isC && maxCommuteFilter < 70 && mins > maxCommuteFilter) ||
+                   (isS && maxSafetyFilter < maxS && h.sRate > maxSafetyFilter) ||
+                   (isR && maxRentFilter < maxR && h.rent > maxRentFilter);
+    const isPinned = pinnedSpot && pinnedSpot.name === h.name;
+    return `
+      <button data-hood="${h.name}" class="w-full py-2 px-1.5 flex items-center justify-between gap-2 text-left text-xs hover:bg-[var(--background)]/70 rounded cursor-pointer transition-opacity ${dimmed ? 'opacity-35' : ''} ${isPinned ? 'bg-[var(--background)]' : ''}">
+        <div class="min-w-0">
+          <div class="text-[var(--foreground)] font-medium truncate">${h.name}</div>
+          <div class="text-[11px] text-[var(--muted-foreground)] truncate">${mins}m · ${h.pct.name} (${h.pct.violentRate}/1k) · ${fmtK(h.rent)}</div>
+        </div>
+        <div class="shrink-0 font-mono font-bold tabular-nums text-right" style="color:${isC ? commuteColorHex(mins) : (isS ? safetyColorHex(h.sRate, safetyMetric) : rentColorHex(h.rent, rentSize))}">
+          ${isC ? `${mins}m` : (isS ? `${h.sRate}/1k` : `$${h.rent.toLocaleString()}`)}
+        </div>
+      </button>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const h = NEIGHBORHOODS.find(n => n.name === btn.dataset.hood);
+      if (h) {
+        pinnedSpot = { lat: h.lat, lon: h.lon, name: h.name };
+        document.getElementById('clearPinBtn').classList.remove('hidden');
+        updateInspector(pinnedSpot, false); renderNeighborhoodList(); drawMap();
+      }
+    });
+  });
+}
+
+function setMode(mode) {
+  if (activeMode === mode) return;
+  activeMode = mode;
+  syncModeUI(); drawMap();
+  updateInspector(hoverSpot || pinnedSpot, !!hoverSpot); renderNeighborhoodList();
+}
+
+function cycleMode() {
+  const order = ['commute', 'safety', 'rent'];
+  setMode(order[(order.indexOf(activeMode) + 1) % order.length]);
+}
+
+// ============================================================
+// 6. INTERACTIVITY
+// ============================================================
+
+const tooltipEl = document.getElementById('hoverTooltip');
+let isDragging = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartLat = 0, dragStartLon = 0;
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const [bLat, bLon] = unproject(mx, my);
+  camera.zoom *= e.deltaY < 0 ? 1.18 : 1 / 1.18;
+  clampCamera();
+  const [aLat, aLon] = unproject(mx, my);
+  camera.centerLat += (bLat - aLat); camera.centerLon += (bLon - aLon);
+  clampCamera(); drawMap();
+}, { passive: false });
+
+canvas.addEventListener('mousedown', (e) => {
+  isDragging = true; dragMoved = false; dragStartX = e.clientX; dragStartY = e.clientY;
+  dragStartLat = camera.centerLat; dragStartLon = camera.centerLon;
+  canvas.style.cursor = 'grabbing';
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  const dx = e.clientX - dragStartX, dy = e.clientY - dragStartY;
+  if (Math.hypot(dx, dy) > 4) dragMoved = true;
+  if (dragMoved) {
+    const s = baseScale * camera.zoom;
+    camera.centerLon = dragStartLon - dx / (COS_LAT * s);
+    camera.centerLat = dragStartLat + dy / s;
+    clampCamera(); drawMap();
+  }
+});
+window.addEventListener('mouseup', () => { if (isDragging) { isDragging = false; canvas.style.cursor = 'grab'; } });
+
+canvas.addEventListener('mousemove', (e) => {
+  if (isDragging) { tooltipEl.classList.add('hidden'); return; }
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+
+  for (const h of HUBS) {
+    const [hx, hy] = project(h.lat, h.lon);
+    if (Math.hypot(x - hx, y - hy) < 12) { canvas.style.cursor = 'pointer'; tooltipEl.classList.add('hidden'); return; }
+  }
+
+  const [lat, lon] = unproject(x, y);
+  if (pointInPoly(lat, lon, BROOKLYN_POLY)) {
+    canvas.style.cursor = 'crosshair';
+    const hood = nearestHood(lat, lon);
+    hoverSpot = { lat, lon, name: hood.name };
+    const r1 = computeRentAt(lat, lon, 'r1'), r2 = computeRentAt(lat, lon, 'r2');
+
+    if (activeMode === 'commute') {
+      const res = computeSubsetCommute(lat, lon, Array.from(selectedHubs));
+      const mins = Math.round(res.total);
+      document.getElementById('ttTitle').textContent = hood.name;
+      const mEl = document.getElementById('ttMetric'); mEl.textContent = `${mins} min`; mEl.style.color = commuteColorHex(mins);
+      document.getElementById('ttSub').textContent = `${Math.round(res.accessMin)}m ${res.accessMode === 'bus' ? 'walk/bus' : 'walk'} → ${res.station.name} · 2BR ${fmtK(r2)}`;
+      document.getElementById('ttExtra').innerHTML = mtaBadgesHTML(res.station.lines.slice(0, 5));
+    } else if (activeMode === 'safety') {
+      const p = lookupPrecinct(lat, lon);
+      const rate = safetyMetric === 'violent' ? p.violentRate : p.all7Rate;
+      document.getElementById('ttTitle').textContent = `${hood.name} (${p.name})`;
+      const mEl = document.getElementById('ttMetric'); mEl.textContent = `${rate}/1k`; mEl.style.color = safetyColorHex(rate, safetyMetric);
+      document.getElementById('ttSub').textContent = `Violent: ${p.violentRate}/1k · All 7: ${p.all7Rate}/1k · 2BR ${fmtK(r2)}`;
+      document.getElementById('ttExtra').innerHTML = `<span class="text-[11px] text-[var(--muted-foreground)]">${p.areas}</span>`;
+    } else {
+      const rent = rentSize === 'r1' ? r1 : r2;
+      document.getElementById('ttTitle').textContent = hood.name;
+      const mEl = document.getElementById('ttMetric'); mEl.textContent = `$${rent.toLocaleString()}`; mEl.style.color = rentColorHex(rent, rentSize);
+      document.getElementById('ttSub').textContent = `1BR: $${r1.toLocaleString()} · 2BR: $${r2.toLocaleString()}`;
+      const p = lookupPrecinct(lat, lon);
+      const c = Math.round(computeSubsetCommute(lat, lon, Array.from(selectedHubs)).total);
+      document.getElementById('ttExtra').innerHTML = `<span class="text-[11px] text-[var(--muted-foreground)]">${c}m commute · ${p.name} (${p.violentRate}/1k viol)</span>`;
+    }
+
+    let left = x + 14, top = y - 12;
+    if (left + 260 > rect.width) left = x - 266;
+    if (top + 96 > rect.height) top = rect.height - 102;
+    tooltipEl.style.left = `${Math.max(8, left)}px`;
+    tooltipEl.style.top = `${Math.max(8, top)}px`;
+    tooltipEl.classList.remove('hidden');
+    updateInspector(hoverSpot, true);
+  } else {
+    canvas.style.cursor = 'grab';
+    tooltipEl.classList.add('hidden');
+    if (hoverSpot) { hoverSpot = null; updateInspector(pinnedSpot, false); }
+  }
+});
+
+canvas.addEventListener('mouseleave', () => { tooltipEl.classList.add('hidden'); hoverSpot = null; updateInspector(pinnedSpot, false); });
+
+canvas.addEventListener('click', (e) => {
+  if (dragMoved) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  for (const h of HUBS) {
+    const [hx, hy] = project(h.lat, h.lon);
+    if (Math.hypot(x - hx, y - hy) < 14) { toggleHub(h.id); return; }
+  }
+  const [lat, lon] = unproject(x, y);
+  if (pointInPoly(lat, lon, BROOKLYN_POLY)) {
+    pinnedSpot = { lat, lon, name: nearestHood(lat, lon).name };
+    document.getElementById('clearPinBtn').classList.remove('hidden');
+    updateInspector(pinnedSpot, false); renderNeighborhoodList(); drawMap();
+  }
+});
+
+document.getElementById('modeCommuteBtn').addEventListener('click', () => setMode('commute'));
+document.getElementById('modeSafetyBtn').addEventListener('click', () => setMode('safety'));
+document.getElementById('modeRentBtn').addEventListener('click', () => setMode('rent'));
+document.getElementById('flickerBtn').addEventListener('click', cycleMode);
+
+window.addEventListener('keydown', (e) => {
+  if (['INPUT','TEXTAREA','BUTTON'].includes(document.activeElement.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); cycleMode(); }
+  else if (e.key === '1') setMode('commute');
+  else if (e.key === '2') setMode('safety');
+  else if (e.key === '3') setMode('rent');
+});
+
+document.querySelectorAll('.preset-btn').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+
+document.getElementById('metricViolentBtn').addEventListener('click', () => {
+  safetyMetric = 'violent';
+  const sf = document.getElementById('safetyFilter'); sf.min = 2; sf.max = 18; sf.value = 18; maxSafetyFilter = 18;
+  document.getElementById('safetyFilterLabel').textContent = 'All';
+  rebuildSafetyHeatmap(); syncModeUI(); drawMap(); updateInspector(hoverSpot || pinnedSpot, !!hoverSpot); renderNeighborhoodList();
+});
+document.getElementById('metricAll7Btn').addEventListener('click', () => {
+  safetyMetric = 'all7';
+  const sf = document.getElementById('safetyFilter'); sf.min = 8; sf.max = 35; sf.value = 35; maxSafetyFilter = 35;
+  document.getElementById('safetyFilterLabel').textContent = 'All';
+  rebuildSafetyHeatmap(); syncModeUI(); drawMap(); updateInspector(hoverSpot || pinnedSpot, !!hoverSpot); renderNeighborhoodList();
+});
+
+function setRentSize(sz) {
+  rentSize = sz;
+  const rf = document.getElementById('rentFilter');
+  if (sz === 'r1') { rf.min = 2200; rf.max = 5000; rf.value = 5000; maxRentFilter = 5000; }
+  else { rf.min = 2800; rf.max = 7000; rf.value = 7000; maxRentFilter = 7000; }
+  document.getElementById('rentFilterLabel').textContent = 'All';
+  rebuildRentHeatmap(); syncModeUI(); drawMap(); updateInspector(hoverSpot || pinnedSpot, !!hoverSpot); renderNeighborhoodList();
+}
+document.getElementById('rent1brBtn').addEventListener('click', () => setRentSize('r1'));
+document.getElementById('rent2brBtn').addEventListener('click', () => setRentSize('r2'));
+
+document.getElementById('maxFilter').addEventListener('input', (e) => {
+  maxCommuteFilter = parseInt(e.target.value, 10);
+  document.getElementById('maxFilterLabel').textContent = maxCommuteFilter >= 70 ? 'All' : `≤ ${maxCommuteFilter}m`;
+  rebuildCommuteHeatmap(); drawMap(); renderNeighborhoodList();
+});
+document.getElementById('safetyFilter').addEventListener('input', (e) => {
+  maxSafetyFilter = parseInt(e.target.value, 10);
+  const mx = parseInt(e.target.max, 10);
+  document.getElementById('safetyFilterLabel').textContent = maxSafetyFilter >= mx ? 'All' : `≤ ${maxSafetyFilter}/1k`;
+  rebuildSafetyHeatmap(); drawMap(); renderNeighborhoodList();
+});
+document.getElementById('rentFilter').addEventListener('input', (e) => {
+  maxRentFilter = parseInt(e.target.value, 10);
+  const mx = parseInt(e.target.max, 10);
+  document.getElementById('rentFilterLabel').textContent = maxRentFilter >= mx ? 'All' : `≤ ${fmtK(maxRentFilter)}`;
+  rebuildRentHeatmap(); drawMap(); renderNeighborhoodList();
+});
+
+document.getElementById('zoomInBtn').addEventListener('click', () => { camera.zoom *= 1.35; clampCamera(); drawMap(); });
+document.getElementById('zoomOutBtn').addEventListener('click', () => { camera.zoom /= 1.35; clampCamera(); drawMap(); });
+document.getElementById('zoomResetBtn').addEventListener('click', () => {
+  camera.zoom = 1.0; camera.centerLat = (VIEW.latMin + VIEW.latMax) / 2; camera.centerLon = (VIEW.lonMin + VIEW.lonMax) / 2;
+  clampCamera(); drawMap();
+});
+document.getElementById('clearPinBtn').addEventListener('click', () => {
+  pinnedSpot = { lat: 40.6710, lon: -73.9785, name: 'Park Slope' };
+  document.getElementById('clearPinBtn').classList.add('hidden');
+  updateInspector(pinnedSpot, false); renderNeighborhoodList(); drawMap();
+});
+
+['toggleRentOverlay', 'toggleSubway', 'toggleContours', 'toggleLabels'].forEach(id => {
+  document.getElementById(id).addEventListener('change', drawMap);
+});
+
+window.addEventListener('resize', drawMap);
+window.addEventListener('themechange', drawMap);
+
+// Boot
+initStaticGrids();
+renderHubButtons();
+rebuildCommuteHeatmap();
+rebuildSafetyHeatmap();
+rebuildRentHeatmap();
+syncModeUI();
+clampCamera();
+drawMap();
+updateInspector(pinnedSpot, false);
+renderNeighborhoodList();
+
+  document.getElementById('themeToggleBtn').addEventListener('click', () => {
+    const isDark = document.documentElement.classList.toggle('dark');
+    document.documentElement.classList.toggle('light', !isDark);
+    localStorage.setItem('map-theme', isDark ? 'dark' : 'light');
+    document.getElementById('themeToggleBtn').textContent = isDark ? '☀ Light' : '☾ Dark';
+    window.dispatchEvent(new Event('themechange'));
+  });
+  document.getElementById('themeToggleBtn').textContent =
+    document.documentElement.classList.contains('dark') ? '☀ Light' : '☾ Dark';
+
+</script>
+</body>
+</html>

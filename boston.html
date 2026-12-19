@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Greater Boston Police Crime &amp; Safety Map</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 9999px; }
+    canvas { display: block; touch-action: none; }
+  </style>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --content: #ffffff;
+      --card: #ffffff;
+      --card-border: #e2e8f0;
+      --border: #cbd5e1;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+    }
+    html.dark {
+      --background: #0b1120;
+      --content: #0f172a;
+      --card: #111827;
+      --card-border: #1e293b;
+      --border: #334155;
+      --foreground: #f8fafc;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+    }
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+  </style>
+  <script>
+    (function() {
+      const saved = localStorage.getItem('map-theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const dark = saved ? saved === 'dark' : prefersDark;
+      document.documentElement.classList.toggle('dark', dark);
+      document.documentElement.classList.toggle('light', !dark);
+    })();
+  </script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 min-h-screen">
+  <div class="max-w-[1440px] mx-auto p-4 lg:p-5 space-y-3.5">
+    <!-- Site Navigation -->
+    <nav class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--card-border)] text-xs">
+      <div class="flex flex-wrap items-center gap-3">
+        <a href="/" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium">← davidbellamy.github.io</a>
+        <span class="text-[var(--border)]">|</span>
+        <div class="flex items-center gap-3">
+          <a href="./brooklyn.html" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Brooklyn</a>
+          <a href="./manhattan.html" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Manhattan</a>
+          <a href="./boston.html" class="font-semibold text-[var(--foreground)] underline decoration-[var(--primary)] underline-offset-4">Greater Boston</a>
+        </div>
+      </div>
+      <button id="themeToggleBtn" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer text-[11px] font-medium">☾ Dark</button>
+    </nav>
+
+
+    <!-- Header -->
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-xl font-semibold tracking-tight text-[var(--foreground)]">Greater Boston Police Safety Map</h1>
+          <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]">12 BPD Districts + 16 Inner Municipalities</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">
+          Uses the <strong class="text-[var(--foreground)]">same per-1,000-resident color scale</strong> as the Brooklyn &amp; Manhattan maps for direct apples-to-apples comparison. Scroll to zoom, drag to pan, click any district/town to inspect.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="inline-flex rounded-xl p-1 bg-[var(--card)] border border-[var(--border)] shadow-sm">
+          <button id="btnViolent" class="px-3 py-1.5 rounded-lg font-semibold cursor-pointer">Violent / 1k</button>
+          <button id="btnTotal" class="px-3 py-1.5 rounded-lg font-semibold cursor-pointer">Total Part I / 1k</button>
+          <button id="btnProperty" class="px-3 py-1.5 rounded-lg font-semibold cursor-pointer">Property / 1k</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Filter & Source Strip -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="text-[var(--muted-foreground)]" id="metricDesc">
+        Annual Violent Crime per 1,000 residents (Homicide, Rape, Robbery, Aggravated Assault) — best proxy for family street safety.
+      </div>
+      <div class="flex flex-wrap items-center gap-4">
+        <label class="flex items-center gap-2 text-[var(--muted-foreground)]">
+          <span>Highlight safest under</span>
+          <input id="maxFilter" type="range" min="1" max="15" step="0.5" value="15" class="w-24 accent-[var(--primary)]" />
+          <span id="maxFilterLabel" class="font-mono font-semibold text-[var(--foreground)] w-14 text-right">All</span>
+        </label>
+        <span class="text-[11px] font-mono text-[var(--muted-foreground)]">Sources: BPD Part I + FBI UCR / NIBRS</span>
+      </div>
+    </div>
+
+    <!-- Main Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+      <!-- Left: Map Card -->
+      <div class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden flex flex-col">
+        <div class="px-3 py-2 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-3 text-[var(--muted-foreground)]">
+            <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="toggleMBTA" type="checkbox" checked class="accent-[var(--primary)]" />
+              MBTA Subway (T)
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="toggleCodes" type="checkbox" checked class="accent-[var(--primary)]" />
+              BPD Codes (A-1, D-4...)
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="toggleLabels" type="checkbox" checked class="accent-[var(--primary)]" />
+              Town &amp; Neighborhood Names
+            </label>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span id="zoomReadout" class="font-mono text-[11px] text-[var(--muted-foreground)] mr-1">1.0×</span>
+            <button id="zoomOutBtn" class="w-6 h-6 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer font-bold leading-none">−</button>
+            <button id="zoomInBtn" class="w-6 h-6 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer font-bold leading-none">+</button>
+            <button id="zoomResetBtn" class="px-2 h-6 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer text-[11px]">Reset</button>
+          </div>
+        </div>
+
+        <div class="relative w-full" style="aspect-ratio: 4 / 3.45; min-height: 460px;">
+          <canvas id="mapCanvas" class="w-full h-full cursor-grab"></canvas>
+
+          <!-- Legend -->
+          <div class="absolute bottom-3 left-3 bg-[var(--card)]/95 backdrop-blur border border-[var(--border)] rounded-lg px-3 py-2 shadow-sm text-xs pointer-events-none">
+            <div class="font-medium text-[var(--foreground)] mb-1.5 flex items-center justify-between gap-4">
+              <span id="legendTitle">Violent Crime Rate</span>
+              <span class="text-[var(--muted-foreground)] font-normal">per 1k / yr</span>
+            </div>
+            <div class="w-52 h-2.5 rounded-full" style="background: linear-gradient(90deg, #059669 0%, #10b981 20%, #84cc16 40%, #facc15 58%, #f97316 74%, #ef4444 88%, #991b1b 100%);"></div>
+            <div id="legendTicks" class="flex justify-between text-[11px] font-mono text-[var(--muted-foreground)] mt-1">
+              <span>&lt;1.5</span><span>3.5</span><span>7.0</span><span>10.5</span><span>14+</span>
+            </div>
+          </div>
+
+          <!-- Tooltip -->
+          <div id="tt" class="hidden absolute pointer-events-none z-20 bg-[var(--card)]/95 backdrop-blur border border-[var(--border)] rounded-lg px-3 py-2 shadow-lg text-xs max-w-[260px]">
+            <div class="flex items-center justify-between gap-3">
+              <span id="ttTitle" class="font-semibold text-[var(--foreground)] truncate"></span>
+              <span id="ttMetric" class="font-mono font-bold text-sm shrink-0"></span>
+            </div>
+            <div id="ttSub" class="text-[var(--muted-foreground)] mt-0.5 leading-snug"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Inspector & Ranked List -->
+      <div class="lg:col-span-4 space-y-4">
+
+        <!-- Inspector -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div id="inspType" class="text-[11px] uppercase tracking-wider font-medium text-[var(--muted-foreground)]">Municipality (FBI UCR)</div>
+              <h2 id="inspTitle" class="text-base font-semibold text-[var(--foreground)] leading-tight mt-0.5 truncate">Brookline</h2>
+            </div>
+            <div class="text-right shrink-0">
+              <div id="inspVal" class="text-2xl font-bold font-mono tabular-nums leading-none">1.0/1k</div>
+              <div id="inspSub" class="text-[11px] text-[var(--muted-foreground)] mt-0.5">violent / 1k</div>
+            </div>
+          </div>
+
+          <div id="inspGrid" class="grid grid-cols-3 gap-1.5 text-xs"></div>
+          <div id="inspDetails" class="text-xs text-[var(--muted-foreground)] bg-[var(--background)]/60 border border-[var(--card-border)] rounded-lg p-2.5 space-y-1.5"></div>
+
+          <!-- Brooklyn Comparison Benchmark -->
+          <div class="text-xs rounded-lg border border-[var(--card-border)] p-2.5 space-y-1 bg-[var(--background)]/40">
+            <div class="font-medium text-[var(--foreground)]">Quick NYC / Brooklyn Reference</div>
+            <div class="flex justify-between text-[11px] text-[var(--muted-foreground)]">
+              <span>Bay Ridge (Pct 68)</span><span class="font-mono">2.5/1k viol · 9.1 total</span>
+            </div>
+            <div class="flex justify-between text-[11px] text-[var(--muted-foreground)]">
+              <span>Park Slope (Pct 78)</span><span class="font-mono">3.6/1k viol · 15.3 total</span>
+            </div>
+            <div class="flex justify-between text-[11px] text-[var(--muted-foreground)]">
+              <span>Greenpoint (Pct 94)</span><span class="font-mono">4.2/1k viol · 19.0 total</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Ranked List -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Safest → Highest Rate</h3>
+            <span id="rankSub" class="text-xs text-[var(--muted-foreground)]">28 areas</span>
+          </div>
+          <div id="areaList" class="custom-scroll max-h-[300px] overflow-y-auto divide-y divide-[var(--card-border)] pr-1"></div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+<script>
+// 28 Greater Boston Police Jurisdictions: 12 BPD Districts + 16 Inner-Core Municipalities
+const AREAS = [
+  // 12 Boston Police Department Districts
+  { id: 'A-1',  name: 'Downtown / Beacon Hill / North End', short: 'Downtown / Beacon', bpd: true, pop: 46000,  viol: 9.5,  prop: 42.0, label: [42.359, -71.059], note: 'Huge commuter/tourist daytime pop inflates rates; residential Beacon Hill & North End are very quiet.', anchors: [[42.358,-71.066],[42.365,-71.054],[42.352,-71.060]] },
+  { id: 'A-7',  name: 'East Boston',                        short: 'East Boston',       bpd: true, pop: 47300,  viol: 4.1,  prop: 13.6, label: [42.375, -71.030], anchors: [[42.371,-71.038],[42.382,-71.022],[42.388,-71.008]] },
+  { id: 'A-15', name: 'Charlestown',                        short: 'Charlestown',       bpd: true, pop: 19900,  viol: 2.8,  prop: 14.5, label: [42.378, -71.062], anchors: [[42.378,-71.063],[42.383,-71.068]] },
+  { id: 'B-2',  name: 'Roxbury / Mission Hill',             short: 'Roxbury',           bpd: true, pop: 68000,  viol: 11.6, prop: 23.8, label: [42.326, -71.088], anchors: [[42.331,-71.086],[42.321,-71.088],[42.333,-71.102]] },
+  { id: 'B-3',  name: 'Mattapan / Franklin Field',          short: 'Mattapan',          bpd: true, pop: 52000,  viol: 10.8, prop: 18.4, label: [42.284, -71.090], anchors: [[42.281,-71.092],[42.292,-71.085]] },
+  { id: 'C-6',  name: 'South Boston / Seaport',             short: 'South Boston',      bpd: true, pop: 42000,  viol: 3.4,  prop: 19.8, label: [42.338, -71.044], note: 'Low residential violent crime; Seaport commercial/nightlife adds property theft.', anchors: [[42.336,-71.042],[42.348,-71.044],[42.335,-71.056]] },
+  { id: 'C-11', name: 'Dorchester',                         short: 'Dorchester',        bpd: true, pop: 95000,  viol: 8.2,  prop: 19.5, label: [42.304, -71.063], anchors: [[42.313,-71.062],[42.300,-71.062],[42.288,-71.064]] },
+  { id: 'D-4',  name: 'Back Bay / South End / Fenway',      short: 'Back Bay / Fenway', bpd: true, pop: 84000,  viol: 6.8,  prop: 34.5, label: [42.345, -71.082], note: 'Heavy retail (Newbury/Prudential), Fenway Park, & university crowds inflate property theft.', anchors: [[42.350,-71.078],[42.342,-71.074],[42.346,-71.096]] },
+  { id: 'D-14', name: 'Allston / Brighton',                 short: 'Allston / Brighton',bpd: true, pop: 74500,  viol: 2.9,  prop: 15.2, label: [42.351, -71.148], anchors: [[42.354,-71.132],[42.348,-71.154],[42.352,-71.164]] },
+  { id: 'E-5',  name: 'West Roxbury / Roslindale',          short: 'West Roxbury',      bpd: true, pop: 63000,  viol: 1.9,  prop: 9.8,  label: [42.282, -71.152], note: 'Safest BPD district in the City of Boston.', anchors: [[42.279,-71.160],[42.285,-71.132]] },
+  { id: 'E-13', name: 'Jamaica Plain',                      short: 'Jamaica Plain',     bpd: true, pop: 42500,  viol: 4.3,  prop: 16.4, label: [42.310, -71.114], anchors: [[42.312,-71.114],[42.304,-71.112],[42.320,-71.108]] },
+  { id: 'E-18', name: 'Hyde Park',                          short: 'Hyde Park',         bpd: true, pop: 38000,  viol: 4.6,  prop: 13.2, label: [42.256, -71.124], anchors: [[42.256,-71.125],[42.264,-71.115]] },
+
+  // 16 Surrounding Inner-Core Municipalities (FBI UCR / NIBRS)
+  { id: 'CAM', name: 'Cambridge',   short: 'Cambridge',   bpd: false, pop: 118403, viol: 4.4, prop: 26.4, label: [42.374, -71.118], note: 'Dense university (Harvard/MIT) & Kendall Sq commuter hub inflates bike/retail larceny.', anchors: [[42.366,-71.092],[42.374,-71.118],[42.388,-71.136]] },
+  { id: 'SOM', name: 'Somerville',  short: 'Somerville',  bpd: false, pop: 81045,  viol: 2.3, prop: 15.8, label: [42.390, -71.100], anchors: [[42.382,-71.094],[42.392,-71.106],[42.396,-71.120]] },
+  { id: 'BRK', name: 'Brookline',   short: 'Brookline',   bpd: false, pop: 63191,  viol: 1.0, prop: 8.5,  label: [42.331, -71.128], note: 'One of the safest dense urban-adjacent communities in Massachusetts.', anchors: [[42.340,-71.122],[42.326,-71.135],[42.312,-71.148]] },
+  { id: 'NEW', name: 'Newton',      short: 'Newton',      bpd: false, pop: 88923,  viol: 0.5, prop: 6.2,  label: [42.337, -71.209], anchors: [[42.350,-71.196],[42.332,-71.206],[42.320,-71.224]] },
+  { id: 'WAT', name: 'Watertown',   short: 'Watertown',   bpd: false, pop: 35329,  viol: 1.5, prop: 9.4,  label: [42.371, -71.182], anchors: [[42.371,-71.182],[42.368,-71.168]] },
+  { id: 'WAL', name: 'Waltham',     short: 'Waltham',     bpd: false, pop: 65218,  viol: 2.1, prop: 10.8, label: [42.382, -71.236], anchors: [[42.376,-71.235],[42.394,-71.236]] },
+  { id: 'BEL', name: 'Belmont',     short: 'Belmont',     bpd: false, pop: 27295,  viol: 0.5, prop: 5.2,  label: [42.396, -71.178], anchors: [[42.396,-71.178]] },
+  { id: 'ARL', name: 'Arlington',   short: 'Arlington',   bpd: false, pop: 46308,  viol: 0.8, prop: 4.1,  label: [42.416, -71.156], anchors: [[42.416,-71.156],[42.414,-71.172]] },
+  { id: 'MED', name: 'Medford',     short: 'Medford',     bpd: false, pop: 59659,  viol: 1.7, prop: 11.2, label: [42.418, -71.108], anchors: [[42.418,-71.110],[42.412,-71.095]] },
+  { id: 'MAL', name: 'Malden',      short: 'Malden',      bpd: false, pop: 66263,  viol: 2.9, prop: 13.4, label: [42.426, -71.066], anchors: [[42.426,-71.066],[42.428,-71.048]] },
+  { id: 'EVE', name: 'Everett',     short: 'Everett',     bpd: false, pop: 49075,  viol: 3.4, prop: 16.2, label: [42.408, -71.054], anchors: [[42.408,-71.054]] },
+  { id: 'CHE', name: 'Chelsea',     short: 'Chelsea',     bpd: false, pop: 40787,  viol: 6.2, prop: 16.8, label: [42.392, -71.034], anchors: [[42.392,-71.034]] },
+  { id: 'REV', name: 'Revere',      short: 'Revere',      bpd: false, pop: 62186,  viol: 3.6, prop: 14.5, label: [42.412, -71.006], anchors: [[42.412,-71.006],[42.424,-70.996]] },
+  { id: 'WIN', name: 'Winthrop',    short: 'Winthrop',    bpd: false, pop: 19316,  viol: 1.4, prop: 6.8,  label: [42.376, -70.983], anchors: [[42.376,-70.983]] },
+  { id: 'QUI', name: 'Quincy',      short: 'Quincy',      bpd: false, pop: 101636, viol: 3.8, prop: 13.9, label: [42.256, -71.008], anchors: [[42.268,-71.016],[42.252,-71.004],[42.244,-70.992]] },
+  { id: 'MIL', name: 'Milton',      short: 'Milton',      bpd: false, pop: 28630,  viol: 0.5, prop: 6.1,  label: [42.252, -71.076], anchors: [[42.252,-71.076],[42.264,-71.064]] }
+];
+
+AREAS.forEach(a => { a.total = +(a.viol + a.prop).toFixed(1); });
+
+// Outer land mask for Greater Boston inner core (with Boston Harbor & Quincy Bay carved out)
+const LAND_POLY = [
+  [42.442, -71.255], [42.442, -70.980], [42.410, -70.988], [42.392, -70.996],
+  [42.382, -70.972], [42.366, -70.976], [42.368, -70.995], [42.360, -71.015],
+  [42.365, -71.036], [42.374, -71.045], [42.354, -71.048], [42.345, -71.032],
+  [42.332, -71.028], [42.326, -71.048], [42.310, -71.046], [42.294, -71.040],
+  [42.280, -71.036], [42.275, -71.018], [42.268, -70.998], [42.250, -70.982],
+  [42.230, -70.980], [42.230, -71.255]
+];
+
+// MBTA Subway Lines (Red, Orange, Green, Blue)
+const MBTA_LINES = [
+  { color: '#DA291C', pts: [[42.395,-71.142],[42.388,-71.119],[42.373,-71.119],[42.365,-71.104],[42.362,-71.086],[42.356,-71.062],[42.352,-71.055],[42.320,-71.052],[42.293,-71.066],[42.270,-71.063]] }, // Red (Ashmont)
+  { color: '#DA291C', pts: [[42.320,-71.052],[42.275,-71.029],[42.252,-71.005]] }, // Red (Braintree/Quincy)
+  { color: '#ED8B00', pts: [[42.437,-71.071],[42.426,-71.074],[42.392,-71.077],[42.373,-71.069],[42.365,-71.061],[42.355,-71.060],[42.347,-71.075],[42.331,-71.095],[42.300,-71.114]] }, // Orange
+  { color: '#00843D', pts: [[42.408,-71.119],[42.387,-71.096],[42.365,-71.061],[42.356,-71.062],[42.350,-71.077],[42.349,-71.095],[42.340,-71.122],[42.331,-71.186],[42.337,-71.250]] }, // Green (GLX -> D/Riverside)
+  { color: '#00843D', pts: [[42.349,-71.095],[42.351,-71.132],[42.341,-71.166]] }, // Green (B)
+  { color: '#003DA5', pts: [[42.361,-71.062],[42.359,-71.052],[42.374,-71.039],[42.390,-71.005],[42.413,-70.992]] } // Blue
+];
+
+const COS_LAT = Math.cos(42.345 * Math.PI / 180);
+const VIEW = { latMin: 42.232, latMax: 42.440, lonMin: -71.258, lonMax: -70.968 };
+const camera = { zoom: 1.0, centerLat: 42.345, centerLon: -71.105 };
+
+let metric = 'viol'; // 'viol' | 'total' | 'prop'
+let maxFilter = 15;
+let selectedArea = AREAS.find(a => a.id === 'BRK');
+let hoverArea = null;
+
+// Exact same Violent color ramp as Brooklyn & Manhattan for apples-to-apples comparison!
+const VIOL_STOPS = [
+  { t: 1.5, rgb: [5, 150, 105] }, { t: 3.5, rgb: [16, 185, 129] }, { t: 5.5, rgb: [132, 204, 22] },
+  { t: 8.0, rgb: [250, 204, 21] }, { t: 10.5, rgb: [249, 115, 22] }, { t: 13.5, rgb: [239, 68, 68] }, { t: 16.5, rgb: [153, 27, 27] }
+];
+const TOTAL_STOPS = [
+  { t: 7, rgb: [5, 150, 105] }, { t: 13, rgb: [16, 185, 129] }, { t: 19, rgb: [132, 204, 22] },
+  { t: 25, rgb: [250, 204, 21] }, { t: 32, rgb: [249, 115, 22] }, { t: 40, rgb: [239, 68, 68] }, { t: 50, rgb: [153, 27, 27] }
+];
+const PROP_STOPS = [
+  { t: 5, rgb: [5, 150, 105] }, { t: 10, rgb: [16, 185, 129] }, { t: 15, rgb: [132, 204, 22] },
+  { t: 22, rgb: [250, 204, 21] }, { t: 28, rgb: [249, 115, 22] }, { t: 35, rgb: [239, 68, 68] }, { t: 42, rgb: [153, 27, 27] }
+];
+
+function colorRGB(val, m) {
+  const stops = m === 'viol' ? VIOL_STOPS : (m === 'total' ? TOTAL_STOPS : PROP_STOPS);
+  if (val <= stops[0].t) return stops[0].rgb;
+  const last = stops[stops.length - 1];
+  if (val >= last.t) return last.rgb;
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i], b = stops[i + 1];
+    if (val >= a.t && val <= b.t) {
+      const f = (val - a.t) / (b.t - a.t);
+      return [
+        Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * f),
+        Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * f),
+        Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * f)
+      ];
+    }
+  }
+  return last.rgb;
+}
+function colorHex(val, m) { const [r,g,b] = colorRGB(val, m); return `rgb(${r},${g},${b})`; }
+
+function pointInPoly(lat, lon, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const yi = poly[i][0], xi = poly[i][1], yj = poly[j][0], xj = poly[j][1];
+    if (((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
+function lookupArea(lat, lon) {
+  let best = AREAS[0], bestD = Infinity;
+  for (const a of AREAS) {
+    for (const [alat, alon] of a.anchors) {
+      const dy = (lat - alat) * 111132, dx = (lon - alon) * 111320 * COS_LAT;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = a; }
+    }
+  }
+  return best;
+}
+
+const GW = 260, GH = 230;
+const mask = new Uint8Array(GW * GH);
+const areaGrid = new Int16Array(GW * GH);
+const offCanvas = document.createElement('canvas'); offCanvas.width = GW; offCanvas.height = GH;
+const offCtx = offCanvas.getContext('2d');
+
+function initGrid() {
+  for (let gy = 0; gy < GH; gy++) {
+    const lat = VIEW.latMax - (gy / (GH - 1)) * (VIEW.latMax - VIEW.latMin);
+    for (let gx = 0; gx < GW; gx++) {
+      const lon = VIEW.lonMin + (gx / (GW - 1)) * (VIEW.lonMax - VIEW.lonMin);
+      const idx = gy * GW + gx;
+      if (pointInPoly(lat, lon, LAND_POLY)) {
+        mask[idx] = 1;
+        areaGrid[idx] = AREAS.indexOf(lookupArea(lat, lon));
+      } else {
+        mask[idx] = 0;
+        areaGrid[idx] = -1;
+      }
+    }
+  }
+}
+
+function rebuildHeatmap() {
+  const img = offCtx.createImageData(GW, GH);
+  const d = img.data;
+  const maxS = metric === 'viol' ? 15 : (metric === 'total' ? 52 : 45);
+  const filterOn = maxFilter < maxS;
+  for (let gy = 0; gy < GH; gy++) {
+    for (let gx = 0; gx < GW; gx++) {
+      const idx = gy * GW + gx;
+      if (!mask[idx]) continue;
+      const aidx = areaGrid[idx];
+      const a = AREAS[aidx];
+      const val = a[metric];
+      const isBorder = (gx + 1 < GW && mask[idx + 1] && areaGrid[idx + 1] !== aidx) ||
+                       (gy + 1 < GH && mask[idx + GW] && areaGrid[idx + GW] !== aidx);
+      const p = idx * 4;
+      if (isBorder) { d[p] = 15; d[p+1] = 23; d[p+2] = 42; d[p+3] = 145; }
+      else {
+        const [r, g, b] = colorRGB(val, metric);
+        d[p] = r; d[p+1] = g; d[p+2] = b;
+        d[p+3] = (filterOn && val > maxFilter) ? 46 : 214;
+      }
+    }
+  }
+  offCtx.putImageData(img, 0, 0);
+}
+
+const canvas = document.getElementById('mapCanvas');
+const ctx = canvas.getContext('2d');
+let baseScale = 1;
+
+function project(lat, lon) {
+  const rect = canvas.getBoundingClientRect();
+  const s = baseScale * camera.zoom;
+  return [rect.width / 2 + (lon - camera.centerLon) * COS_LAT * s, rect.height / 2 - (lat - camera.centerLat) * s];
+}
+function unproject(x, y) {
+  const rect = canvas.getBoundingClientRect();
+  const s = baseScale * camera.zoom;
+  return [camera.centerLat - (y - rect.height / 2) / s, camera.centerLon + (x - rect.width / 2) / (COS_LAT * s)];
+}
+function clampCam() {
+  camera.zoom = Math.max(1.0, Math.min(4.5, camera.zoom));
+  camera.centerLat = Math.max(42.24, Math.min(42.435, camera.centerLat));
+  camera.centerLon = Math.max(-71.25, Math.min(-70.975, camera.centerLon));
+  document.getElementById('zoomReadout').textContent = `${camera.zoom.toFixed(1)}×`;
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const geoW = (VIEW.lonMax - VIEW.lonMin) * COS_LAT, geoH = (VIEW.latMax - VIEW.latMin);
+  baseScale = Math.min((rect.width - 16) / geoW, (rect.height - 16) / geoH);
+
+  const isLight = document.documentElement.classList.contains('light') ||
+    (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches && !document.documentElement.classList.contains('dark'));
+  const halo = isLight ? 'rgba(255,255,255,0.88)' : 'rgba(15,23,42,0.88)';
+  const fg = isLight ? '#0f172a' : '#f8fafc';
+
+  ctx.fillStyle = isLight ? '#e8f1f8' : '#0f172a';
+  ctx.fillRect(0, 0, rect.width, rect.height);
+
+  // Water label
+  ctx.save();
+  ctx.font = 'italic 11px system-ui, sans-serif';
+  ctx.fillStyle = isLight ? 'rgba(71,85,105,0.5)' : 'rgba(148,163,184,0.4)';
+  ctx.textAlign = 'center';
+  const [hx, hy] = project(42.340, -70.992); ctx.fillText('Boston Harbor', hx, hy);
+  ctx.restore();
+
+  // Draw clipped land heatmap
+  const [vx1, vy1] = project(VIEW.latMax, VIEW.lonMin);
+  const [vx2, vy2] = project(VIEW.latMin, VIEW.lonMax);
+
+  ctx.save();
+  ctx.beginPath();
+  LAND_POLY.forEach(([lat, lon], i) => { const [x, y] = project(lat, lon); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.closePath();
+  ctx.clip();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(offCanvas, vx1, vy1, vx2 - vx1, vy2 - vy1);
+  ctx.restore();
+
+  // Coastline stroke
+  ctx.beginPath();
+  LAND_POLY.forEach(([lat, lon], i) => { const [x, y] = project(lat, lon); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.closePath();
+  ctx.strokeStyle = isLight ? '#334155' : '#94a3b8';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // MBTA lines
+  if (document.getElementById('toggleMBTA').checked) {
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.globalAlpha = 0.78;
+    for (const line of MBTA_LINES) {
+      ctx.beginPath();
+      line.pts.forEach(([lat, lon], i) => { const [x, y] = project(lat, lon); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.strokeStyle = isLight ? 'rgba(255,255,255,0.65)' : 'rgba(15,23,42,0.75)'; ctx.lineWidth = 3.2; ctx.stroke();
+      ctx.strokeStyle = line.color; ctx.lineWidth = 1.8; ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Labels & BPD codes
+  const showNames = document.getElementById('toggleLabels').checked;
+  const showCodes = document.getElementById('toggleCodes').checked;
+  if (showNames || showCodes) {
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const a of AREAS) {
+      const [x, y] = project(a.label[0], a.label[1]);
+      const isSel = selectedArea && selectedArea.id === a.id;
+      if (isSel) {
+        ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(37, 99, 235, 0.25)'; ctx.fill();
+      }
+      if (showNames) {
+        ctx.font = `${isSel ? '700' : '600'} ${camera.zoom > 1.7 ? 11 : 9.8}px system-ui, sans-serif`;
+        ctx.lineWidth = 3; ctx.strokeStyle = halo; ctx.strokeText(a.short, x, y);
+        ctx.fillStyle = isSel ? '#2563eb' : fg; ctx.fillText(a.short, x, y);
+      }
+      if (showCodes && a.bpd) {
+        ctx.font = '700 8.5px ui-monospace, SFMono-Regular, monospace';
+        const cy = showNames ? y + 11 : y;
+        ctx.lineWidth = 2.6; ctx.strokeStyle = halo; ctx.strokeText(a.id, x, cy);
+        ctx.fillStyle = isLight ? '#475569' : '#cbd5e1'; ctx.fillText(a.id, x, cy);
+      }
+    }
+    ctx.restore();
+  }
+}
+
+function syncUI() {
+  const cls = (on) => `px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition-all ${
+    on ? 'bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+  }`;
+  document.getElementById('btnViolent').className = cls(metric === 'viol');
+  document.getElementById('btnTotal').className = cls(metric === 'total');
+  document.getElementById('btnProperty').className = cls(metric === 'prop');
+
+  if (metric === 'viol') {
+    document.getElementById('metricDesc').textContent = 'Annual Violent Crime per 1,000 residents (Homicide, Rape, Robbery, Aggravated Assault) — same scale as Brooklyn & Manhattan maps.';
+    document.getElementById('legendTitle').textContent = 'Violent Crime Rate';
+    document.getElementById('legendTicks').innerHTML = '<span>&lt;1.5</span><span>3.5</span><span>7.0</span><span>10.5</span><span>14+</span>';
+  } else if (metric === 'total') {
+    document.getElementById('metricDesc').textContent = 'Annual Total Part I Crime (Violent + Property) per 1,000 residents. Commercial hubs (Downtown, Back Bay, Cambridge) skew higher.';
+    document.getElementById('legendTitle').textContent = 'Total Part I Crime';
+    document.getElementById('legendTicks').innerHTML = '<span>&lt;7</span><span>15</span><span>25</span><span>38</span><span>50+</span>';
+  } else {
+    document.getElementById('metricDesc').textContent = 'Annual Property Crime (Burglary, Larceny-Theft, Auto Theft) per 1,000 residents.';
+    document.getElementById('legendTitle').textContent = 'Property Crime Rate';
+    document.getElementById('legendTicks').innerHTML = '<span>&lt;5</span><span>12</span><span>22</span><span>32</span><span>42+</span>';
+  }
+
+  const a = hoverArea || selectedArea;
+  if (a) {
+    document.getElementById('inspType').textContent = a.bpd ? `Boston Police District ${a.id}` : 'Greater Boston Municipality (FBI UCR)';
+    document.getElementById('inspTitle').textContent = a.name;
+    const vEl = document.getElementById('inspVal');
+    vEl.textContent = `${a[metric]}/1k`;
+    vEl.style.color = colorHex(a[metric], metric);
+    document.getElementById('inspSub').textContent = metric === 'viol' ? 'violent / 1k' : (metric === 'total' ? 'total / 1k' : 'property / 1k');
+
+    document.getElementById('inspGrid').innerHTML = `
+      <div class="rounded-lg p-2 bg-[var(--background)]/70 border border-[var(--card-border)]">
+        <div class="text-[10px] text-[var(--muted-foreground)]">Violent</div>
+        <div class="font-mono font-bold text-sm mt-0.5" style="color:${colorHex(a.viol, 'viol')}">${a.viol}/1k</div>
+      </div>
+      <div class="rounded-lg p-2 bg-[var(--background)]/70 border border-[var(--card-border)]">
+        <div class="text-[10px] text-[var(--muted-foreground)]">Property</div>
+        <div class="font-mono font-bold text-sm mt-0.5" style="color:${colorHex(a.prop, 'prop')}">${a.prop}/1k</div>
+      </div>
+      <div class="rounded-lg p-2 bg-[var(--background)]/70 border border-[var(--card-border)]">
+        <div class="text-[10px] text-[var(--muted-foreground)]">Total Part I</div>
+        <div class="font-mono font-bold text-sm mt-0.5" style="color:${colorHex(a.total, 'total')}">${a.total}/1k</div>
+      </div>
+    `;
+
+    document.getElementById('inspDetails').innerHTML = `
+      <div class="flex justify-between"><span>Population (approx.)</span><span class="font-mono text-[var(--foreground)]">${a.pop.toLocaleString()}</span></div>
+      <div class="flex justify-between"><span>Jurisdiction</span><span class="text-[var(--foreground)]">${a.bpd ? `BPD District ${a.id}` : `${a.short} Police Dept`}</span></div>
+      ${a.note ? `<div class="text-[11px] text-[var(--foreground)] pt-1 border-t border-[var(--card-border)]">Note: ${a.note}</div>` : ''}
+    `;
+  }
+
+  const maxS = metric === 'viol' ? 15 : (metric === 'total' ? 52 : 45);
+  const sorted = [...AREAS].sort((x, y) => x[metric] - y[metric]);
+  const listEl = document.getElementById('areaList');
+  listEl.innerHTML = sorted.map(x => {
+    const dim = maxFilter < maxS && x[metric] > maxFilter;
+    const isSel = selectedArea && selectedArea.id === x.id;
+    return `
+      <button data-id="${x.id}" class="w-full py-2 px-1.5 flex items-center justify-between gap-2 text-left text-xs hover:bg-[var(--background)]/70 rounded cursor-pointer transition-opacity ${dim ? 'opacity-35' : ''} ${isSel ? 'bg-[var(--background)] font-medium' : ''}">
+        <div class="min-w-0">
+          <div class="text-[var(--foreground)] truncate">${x.bpd ? `<span class="font-mono text-[11px] text-[var(--muted-foreground)] mr-1">${x.id}</span>` : ''}${x.name}</div>
+          <div class="text-[11px] text-[var(--muted-foreground)]">Viol ${x.viol}/1k · Prop ${x.prop}/1k</div>
+        </div>
+        <span class="font-mono font-bold tabular-nums shrink-0" style="color:${colorHex(x[metric], metric)}">${x[metric]}/1k</span>
+      </button>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      selectedArea = AREAS.find(x => x.id === b.dataset.id);
+      syncUI(); draw();
+    });
+  });
+}
+
+function setMetric(m) {
+  metric = m;
+  const f = document.getElementById('maxFilter');
+  if (m === 'viol') { f.min = 1; f.max = 15; f.step = 0.5; f.value = 15; maxFilter = 15; }
+  else if (m === 'total') { f.min = 8; f.max = 52; f.step = 2; f.value = 52; maxFilter = 52; }
+  else { f.min = 6; f.max = 45; f.step = 2; f.value = 45; maxFilter = 45; }
+  document.getElementById('maxFilterLabel').textContent = 'All';
+  rebuildHeatmap(); syncUI(); draw();
+}
+
+// Interactions
+const tt = document.getElementById('tt');
+let dragging = false, moved = false, dsx = 0, dsy = 0, dlat = 0, dlon = 0;
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const [bLat, bLon] = unproject(mx, my);
+  camera.zoom *= e.deltaY < 0 ? 1.18 : 1 / 1.18; clampCam();
+  const [aLat, aLon] = unproject(mx, my);
+  camera.centerLat += (bLat - aLat); camera.centerLon += (bLon - aLon);
+  clampCam(); draw();
+}, { passive: false });
+
+canvas.addEventListener('mousedown', (e) => {
+  dragging = true; moved = false; dsx = e.clientX; dsy = e.clientY; dlat = camera.centerLat; dlon = camera.centerLon;
+  canvas.style.cursor = 'grabbing';
+});
+window.addEventListener('mousemove', (e) => {
+  if (!dragging) return;
+  const dx = e.clientX - dsx, dy = e.clientY - dsy;
+  if (Math.hypot(dx, dy) > 4) moved = true;
+  if (moved) {
+    const s = baseScale * camera.zoom;
+    camera.centerLon = dlon - dx / (COS_LAT * s);
+    camera.centerLat = dlat + dy / s;
+    clampCam(); draw();
+  }
+});
+window.addEventListener('mouseup', () => { if (dragging) { dragging = false; canvas.style.cursor = 'grab'; } });
+
+canvas.addEventListener('mousemove', (e) => {
+  if (dragging) { tt.classList.add('hidden'); return; }
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  const [lat, lon] = unproject(x, y);
+  if (pointInPoly(lat, lon, LAND_POLY)) {
+    const a = lookupArea(lat, lon);
+    hoverArea = a;
+    document.getElementById('ttTitle').textContent = a.bpd ? `${a.id} · ${a.short}` : a.name;
+    const mEl = document.getElementById('ttMetric');
+    mEl.textContent = `${a[metric]}/1k`; mEl.style.color = colorHex(a[metric], metric);
+    document.getElementById('ttSub').textContent = `Violent: ${a.viol}/1k · Property: ${a.prop}/1k · Total: ${a.total}/1k`;
+    let left = x + 14, top = y - 12;
+    if (left + 255 > rect.width) left = x - 260;
+    if (top + 70 > rect.height) top = rect.height - 76;
+    tt.style.left = `${Math.max(8, left)}px`; tt.style.top = `${Math.max(8, top)}px`;
+    tt.classList.remove('hidden');
+    syncUI();
+  } else {
+    tt.classList.add('hidden');
+    if (hoverArea) { hoverArea = null; syncUI(); }
+  }
+});
+canvas.addEventListener('mouseleave', () => { tt.classList.add('hidden'); hoverArea = null; syncUI(); });
+canvas.addEventListener('click', (e) => {
+  if (moved) return;
+  const rect = canvas.getBoundingClientRect();
+  const [lat, lon] = unproject(e.clientX - rect.left, e.clientY - rect.top);
+  if (pointInPoly(lat, lon, LAND_POLY)) { selectedArea = lookupArea(lat, lon); syncUI(); draw(); }
+});
+
+document.getElementById('btnViolent').addEventListener('click', () => setMetric('viol'));
+document.getElementById('btnTotal').addEventListener('click', () => setMetric('total'));
+document.getElementById('btnProperty').addEventListener('click', () => setMetric('prop'));
+document.getElementById('maxFilter').addEventListener('input', (e) => {
+  maxFilter = parseFloat(e.target.value);
+  const mx = parseFloat(e.target.max);
+  document.getElementById('maxFilterLabel').textContent = maxFilter >= mx ? 'All' : `≤ ${maxFilter}/1k`;
+  rebuildHeatmap(); draw(); syncUI();
+});
+document.getElementById('zoomInBtn').addEventListener('click', () => { camera.zoom *= 1.35; clampCam(); draw(); });
+document.getElementById('zoomOutBtn').addEventListener('click', () => { camera.zoom /= 1.35; clampCam(); draw(); });
+document.getElementById('zoomResetBtn').addEventListener('click', () => {
+  camera.zoom = 1.0; camera.centerLat = 42.345; camera.centerLon = -71.105; clampCam(); draw();
+});
+['toggleMBTA', 'toggleCodes', 'toggleLabels'].forEach(id => document.getElementById(id).addEventListener('change', draw));
+window.addEventListener('resize', draw);
+window.addEventListener('themechange', draw);
+
+initGrid();
+rebuildHeatmap();
+syncUI();
+clampCam();
+draw();
+
+  document.getElementById('themeToggleBtn').addEventListener('click', () => {
+    const isDark = document.documentElement.classList.toggle('dark');
+    document.documentElement.classList.toggle('light', !isDark);
+    localStorage.setItem('map-theme', isDark ? 'dark' : 'light');
+    document.getElementById('themeToggleBtn').textContent = isDark ? '☀ Light' : '☾ Dark';
+    window.dispatchEvent(new Event('themechange'));
+  });
+  document.getElementById('themeToggleBtn').textContent =
+    document.documentElement.classList.contains('dark') ? '☀ Light' : '☾ Dark';
+
+</script>
+</body>
+</html>
